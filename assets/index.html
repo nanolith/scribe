@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <style>
+    body { margin: 0; display: flex; height: 100vh; font-family: system-ui; }
+    canvas {
+      flex: 2; border-right: 1px solid #ccc; touch-action: none;
+      background: #fff; }
+    #output {
+      flex: 1; padding: 20px; white-space: pre-wrap; overflow-y: auto;
+      background: #f9f9f9; }
+  </style>
+</head>
+<body>
+  <canvas id="pad"></canvas>
+  <div id="output">Write with Apple Pencil...</div>
+
+  <script>
+    const canvas = document.getElementById('pad');
+    const ctx = canvas.getContext('2d');
+    const output = document.getElementById('output');
+    canvas.width = canvas.offsetWidth * 2;
+    canvas.height = canvas.offsetHeight * 2;
+    ctx.scale(2, 2);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let drawing = false, timer = null;
+
+    canvas.addEventListener('pointerdown', e => {
+      //if (e.pointerType !== 'pen') return; // Built-in palm rejection
+      clearTimeout(timer);
+      drawing = true;
+      ctx.beginPath();
+      ctx.moveTo(e.offsetX, e.offsetY);
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      //if (!drawing || e.pointerType !== 'pen') return;
+      ctx.lineWidth = Math.max(1.5, e.pressure * 4);
+      ctx.lineCap = 'round';
+      ctx.lineTo(e.offsetX, e.offsetY);
+      ctx.stroke();
+    });
+
+    canvas.addEventListener('pointerup', e => {
+      //if (e.pointerType !== 'pen') return;
+      drawing = false;
+      // Auto-transcribe 1.5s after lifting the Apple Pencil
+      timer = setTimeout(sendToGemma, 1500);
+    });
+
+    async function sendToGemma() {
+      output.textContent = 'Transcribing...';
+      const dataUrl = canvas.toDataURL('image/png');
+      const res = await fetch('/transcribe', { method: 'POST', body: dataUrl });
+      output.textContent = await res.text();
+    }
+  </script>
+</body>
+</html>

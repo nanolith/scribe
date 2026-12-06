@@ -12,3 +12,9 @@ echo "Web Assets"
 echo "---"
 
 gather_context assets html "*.html"
+
+echo "---"
+echo "Design Document"
+echo "---"
+
+gather_context docs markdown "design.md"

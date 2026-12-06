@@ -1,101 +1,117 @@
 # Design Document: Scribe Evolution
 
 ## 1. Executive Summary
-**Scribe** is evolving from a simple handwriting-to-text prototype into a sophisticated cognitive workspace. The goal is to create a system where users can brainstorm, iterate, and refine ideas using a hybrid of handwritten input and LLM-driven synthesis. The core of the system shifts from a "single-canvas" tool to a hierarchical organization of **Projects**, **Notebooks**, and **Canvases**, featuring an asynchronous **Inbox** for reviewing LLM outputs and a recursive **Rasterization Loop** for refining handwritten content.
+**Scribe** is evolving from a simple handwriting-to-text prototype into a sophisticated cognitive workspace. The goal is to create a system where users can brainstorm, iterate, and refine ideas using a hybrid of handwritten input and LLM-driven synthesis.
+
+The core of the system shifts from a "single-canvas" tool to a hierarchical organization of **Projects**, **Notebooks**, and **Canvases**. To make this a professional tool for developers, Scribe now includes an **Iterative Rasterization Loop** for visual editing, a **Code Synchronization Engine** for pushing changes to version control, and a **CI/CD Feedback Gateway** for importing technical errors as handwriting prompts.
 
 ---
 
 ## 2. System Architecture
 
 ### 2.1 High-Level Overview
-The system will follow a Client-Server architecture:
-- **Frontend:** A rich web application (migrating from static HTML to a framework like React or Svelte) to manage complex state and canvas layering.
-- **Backend:** A Haskell-based API (evolving from Scotty) managing business logic, project hierarchies, and LLM orchestration.
-- **Database:** A relational database (e.g., PostgreSQL) to store the relationships between projects, notebooks, and the history of canvas states.
-- **Storage:** An object store (e.g., S3 or local filesystem) to store rasterized images of canvases.
+The system follows a Client-Server architecture:
+- **Frontend:** A rich web application (React/Svelte) managing layered canvases and the Inbox state.
+- **Backend:** A Haskell-based API managing business logic, project hierarchies, and LLM orchestration.
+- **Database:** PostgreSQL for relational data (projects, notebooks, mappings to source code).
+- **Storage:** Object store (S3/Local) for rasterized canvas snapshots.
+- **Integrations:**
+    - **VCS Provider:** Integration with Git (GitHub/GitLab) for code commits.
+    - **CI Gateway:** Webhook listeners for build system feedback.
 
 ### 2.2 The Data Hierarchy
-To support the requirement that notebooks can span multiple projects, the system will utilize a many-to-many relationship model.
+The system utilizes a many-to-many relationship model to allow flexibility in how ideas are organized across different technical domains.
 
-*   **Project:** The highest level of organization. Defines the "Domain Context" (e.g., "iOS App Development," "Personal Journal," "Physics Research").
+*   **Project:** The highest level of organization. Defines the "Domain Context" (e.g., "iOS App Development").
 *   **Notebook:** A thematic collection of canvases. A notebook can be associated with one or more projects.
 *   **Canvas:** An individual drawing surface. Each canvas belongs to one notebook.
-*   **Canvas State (Version):** A snapshot of a canvas including the raster image, the transcribed text, and the timestamp.
+*   **Canvas State (Version):** A snapshot containing the raster image, the transcription, and an optional **Code Mapping** (pointing to a specific file and line range in a source project).
 
 **Relationship Map:**
-`Project` $\leftarrow(M:N)\rightarrow$ `Notebook` $\rightarrow(1:N)\rightarrow$ `Canvas` $\rightarrow(1:N)\rightarrow$ `Version`
+`Project` $\leftarrow(M:N)\rightarrow$ `Notebook` $\rightarrow(1:N)\rightarrow$ `Canvas` $\rightarrow(1:N)\rightarrow$ `Version` $\rightarrow(1:1)\rightarrow$ `CodeMapping`
 
 ---
 
 ## 3. Functional Specifications
 
 ### 3.1 The "Inbox" System
-Unlike the current prototype where responses are printed directly to the screen, the new system treats LLM responses as "Proposed Changes."
+LLM responses are treated as "Proposed Changes" rather than final text.
 
-- **Asynchronous Processing:** When a user triggers a transcription/request, the backend queues the job. The user can continue working on other canvases.
-- **The Inbox View:** A centralized dashboard that aggregates responses from all notebooks.
+- **Asynchronous Processing:** Requests are queued; users continue working while the LLM processes.
+- **The Inbox View:** A centralized dashboard aggregating responses from all notebooks.
 - **Review Workflow:**
-    - Each item in the Inbox shows the original prompt/image and the LLM's suggested output.
-    - **Actions:** `Accept` (commits changes to the canvas/notebook), `Reject` (discards), or `Refine` (sends back to LLM with new instructions).
+    - **Accept:** Commits changes to the canvas transcription. If a `CodeMapping` exists, this triggers the **Code Synchronization Engine**.
+    - **Reject:** Discards the suggestion.
+    - **Refine:** Sends the result back to the LLM with additional handwritten or typed instructions.
 
-### 3.2 The Iterative Rasterization Loop
-This feature allows the LLM to act as a visual editor.
+### 3.2 The Iterative Rasterization Loop (Editing Mechanism)
+Instead of traditional text cursors, editing is handled visually:
+1. **Capture:** User writes on Canvas A $\rightarrow$ LLM transcribes.
+2. **Rasterize:** The system flattens Canvas A into a read-only background image.
+3. **Overlay:** This image becomes the background for Canvas B.
+4. **Correct:** The user strikes through text or writes corrections in a different color.
+5. **Recursive Prompt:** The LLM receives: (Old Image + New Overlays + Previous Transcription).
+6. **Result:** An updated transcription is sent to the **Inbox**.
 
-**The Process:**
-1.  **Initial Capture:** User writes on Canvas A $\rightarrow$ LLM transcribes $\rightarrow$ Result stored in Inbox.
-2.  **Rasterization:** The system converts the current state of Canvas A into a flattened raster image.
-3.  **Overlay/Editing:** This raster image is placed as the background layer of Canvas B.
-4.  **Correction:** The user writes *over* the rasterized content (e.g., striking out a word or adding a correction in red).
-5.  **Recursive Prompting:** The system sends a "Context Package" to the LLM:
-    - **Image:** The current canvas (containing the old rasterized content + new handwritten edits).
-    - **Text:** The original transcription of the previous version.
-    - **Instruction:** The specific handwritten corrections or explicit prompt instructions.
-6.  **Output:** The LLM generates an updated transcription or a new set of instructions, which appears in the **Inbox**.
+### 3.3 Project Contexts & RAG
+Projects influence LLM behavior via:
+- **System Prompts:** Domain-specific instructions (e.g., "You are an expert Rust engineer").
+- **RAG (Retrieval-Augmented Generation):** The backend indexes the linked source code project. When a user asks a question on a canvas, the system injects relevant code snippets into the LLM context.
 
-### 3.3 Project Contexts
-Each Project will have a `Context` configuration that influences LLM behavior:
-- **System Prompts:** A "Codebase" project might have a system prompt emphasizing syntax and architectural patterns.
-- **Reference Material:** Ability to attach documents or code snippets to a project that are injected into the LLM's context window via RAG (Retrieval-Augmented Generation).
+### 3.4 Code Synchronization Engine (Scribe $\rightarrow$ Code)
+To incorporate notebook changes into a source code project:
+- **Mapping:** Users can link a canvas or a specific transcription block to a file path and line number in the linked project.
+- **The "Commit" Action:** When an LLM suggestion is `Accepted` in the Inbox, if it is mapped to code, Scribe generates a `diff`.
+- **Execution:** Scribe creates a new Git branch and pushes the change as a Pull Request (PR) or applies the patch directly to a local development branch.
+
+### 3.5 CI/CD Feedback Gateway (Code $\rightarrow$ Scribe)
+To bring build/test failures back to the user:
+- **Webhook Ingest:** Scribe exposes an endpoint for CI tools (e.g., GitHub Actions).
+- **Feedback Generation:** When a build fails, the CI tool sends the error log and the failing file/line to Scribe.
+- **Automated Canvas Creation:** Scribe automatically creates a "Feedback Canvas" in the project's active notebook.
+    - The canvas displays the failing code snippet as a background raster image.
+    - An LLM-generated "Hint" is written as an annotation.
+- **User Loop:** The user hand-writes a fix directly over the failing code on the canvas $\rightarrow$ triggers the Iterative Rasterization Loop $\rightarrow$ pushes the fix back to code via the Sync Engine.
 
 ---
 
 ## 4. Technical Design
 
-### 4.1 API Endpoints (Proposed)
+### 4.1 API Endpoints
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
-| `/projects` | `GET/POST` | Manage projects and their contexts. |
+| `/projects` | `GET/POST` | Manage projects and linked VCS repositories. |
 | `/projects/:id/notebooks` | `GET/POST` | List/Create notebooks linked to a project. |
 | `/notebooks/:id/canvases` | `GET/POST` | List/Create canvases within a notebook. |
-| `/canvas/:id/snapshot` | `POST` | Upload current canvas image and request LLM processing. |
+| `/canvas/:id/snapshot` | `POST` | Upload image and request LLM processing. |
 | `/inbox` | `GET` | Retrieve all pending LLM responses. |
-| `/inbox/:id/action` | `PATCH` | Accept/Reject/Refine an inbox item. |
+| `/inbox/:id/action` | `PATCH` | `Accept`/`Reject`/`Refine`. Trigger Code Sync on Accept. |
+| `/webhooks/ci` | `POST` | Receive CI failure logs to generate Feedback Canvases. |
+| `/sync/code` | `POST` | Manually trigger a push of accepted changes to VCS. |
 
 ### 4.2 Frontend Canvas Engine
-To support rasterization and overlays, the frontend must move from a single `<canvas>` to a **Layered Canvas Stack**:
-- **Layer 0 (Background):** Rasterized image of the previous version (Read-only).
-- **Layer 1 (Active):** Current Apple Pencil input (Read/Write).
-- **Layer 2 (UI):** Selection boxes, strike-through indicators, and annotations.
+The frontend uses a **Layered Canvas Stack**:
+- **Layer 0 (Background):** Previous version raster image (Read-only).
+- **Layer 1 (Active):** Apple Pencil input (Read/Write).
+- **Layer 2 (Context):** CI-generated error highlights and LLM annotations.
 
 ---
 
 ## 5. Roadmap
 
-### Phase 1: Infrastructure (The Foundation)
+### Phase 1: Foundation
 - Implement PostgreSQL schema for Projects $\rightarrow$ Notebooks $\rightarrow$ Canvases.
-- Build the basic CRUD API for organization.
-- Migrate frontend to a framework to handle navigation between notebooks.
+- Build basic CRUD API for organizational hierarchy.
 
-### Phase 2: The Inbox & Async Flow
-- Implement a job queue for LLM requests.
-- Build the Inbox UI to allow review and acceptance of transcriptions.
-- Decouple the `transcribe` action from the immediate UI output.
+### Phase 2: Async Flow & Inbox
+- Implement job queue for LLM requests.
+- Build Inbox UI with `Accept/Reject/Refine` workflow.
 
 ### Phase 3: Iterative Rasterization
-- Implement canvas snapshotting (Saving image to storage).
-- Implement the "Background Layer" feature to load previous snapshots.
-- Update the `callGemma` logic to accept multi-image context (Previous + Current).
+- Implement canvas snapshotting and background layer loading.
+- Update LLM logic to support multi-image (Previous + Current) context.
 
-### Phase 4: Contextual Intelligence
-- Add project-level system prompts.
-- Implement basic RAG to allow projects to "read" external codebases or files.
+### Phase 4: The Developer Loop (Code & CI)
+- **VCS Integration:** Implement the Code Synchronization Engine (Git API).
+- **CI Gateway:** Implement the `/webhooks/ci` endpoint and automated Feedback Canvas generation.
+- **RAG:** Integrate source code indexing for project-aware transcriptions.

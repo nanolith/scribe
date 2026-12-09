@@ -6,16 +6,15 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 **Goal:** Establish a database-agnostic layer bound in a monad stack.
 
 1.  **Define Domain Types:** Create a `Domain.hs` file. Define `Project`, `Notebook`, `Canvas`, and `CanvasVersion` records.
-2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes functions limited to the domain:
+2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes functions for both hierarchy and content:
     - `loadNotebooks :: m [Notebook]`
     - `saveNotebook :: Notebook -> m ()`
     - `loadCanvases :: NotebookId -> m [Canvas]` (Retrieve all pages for a notebook)
-    - `loadCanvas :: CanvasId -> m Canvas`
-    - `saveCanvas :: Canvas -> m ()`
-3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar` or `IORef` to hold the state in a `Map`.
+    - `saveCanvas :: Canvas -> m ()` (Create/Update page metadata)
+    - `saveVersion :: CanvasVersion -> m ()` (Persist image and transcription)
+    - `loadLatestVersion :: CanvasId -> m (Maybe CanvasVersion)` (Retrieve most recent state)
+3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar` to hold `Map NotebookId Notebook` and `Map CanvasId [CanvasVersion]`.
 4.  **Define the App Stack:** Implement a monad stack (e.g., `newtype AppM a = AppM { runAppM :: ReaderT AppConfig IO a }`).
-    - The `AppConfig` should hold the chosen `ScribeStore` implementation.
-    - This allows switching stores at runtime based on a configuration flag.
 
 ## Phase 2: Backend API Expansion
 **Goal:** Transition from a single `/transcribe` endpoint to a structured API.
@@ -24,8 +23,10 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
     - `GET /notebooks` $\rightarrow$ calls `loadNotebooks`.
     - `POST /notebooks` $\rightarrow$ calls `saveNotebook`.
     - `GET /notebooks/:id/canvases` $\rightarrow$ calls `loadCanvases`.
-    - `POST /notebooks/:id/canvases` $\rightarrow$ handles creation of a new canvas page.
-    - `POST /canvas/submit` $\rightarrow$ handles the image upload and LLM orchestration.
+    - `POST /notebooks/:id/canvases` $\rightarrow$ calls `saveCanvas` (creates a new page).
+    - `GET /canvas/:id/version` $\rightarrow$ calls `loadLatestVersion`.
+    - `POST /canvas/:id/version` $\rightarrow$ calls `saveVersion`.
+    - `POST /canvas/submit` $\rightarrow$ orchestrates image upload $\rightarrow$ LLM call $\rightarrow$ Inbox entry.
 2.  **Refactor `callGemma`:** Modify the LLM call to accept a "context" object (including the current notebook name and any "Before" images for the iterative loop).
 
 ## Phase 3: Frontend Shell & Mode-Driven UI
@@ -36,11 +37,10 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
     - Implement the **Canvas Navigator** (nested list under the notebook selector).
     - Implement the bottom Context Bar (hidden by default).
 2.  **Canvas Controls:**
-    - Implement the `[+] New Page` button in the Navigator.
-    - Implement the "Submit" button that triggers the `/canvas/submit` call.
-    - Add logic to switch active canvases by calling the API and updating the drawing surface.
+    - Implement the `[+] New Page` button in the Navigator $\rightarrow$ `POST /notebooks/:id/canvases`.
+    - Implement the "Submit" button $\rightarrow$ `POST /canvas/:id/version` (Save current) $\rightarrow$ `POST /canvas/submit` (Process).
+    - Add logic to switch active canvases by calling `GET /canvas/:id/version` and updating the drawing surface.
 3.  **Command Recognition:**
-    - Update the frontend to send the canvas image to the LLM.
     - Implement logic to handle LLM responses that are identified as "Commands" (e.g., if the LLM returns a JSON payload indicating a notebook or canvas should be created).
 
 ## Phase 4: LLM Tooling & Context Bar
@@ -57,7 +57,7 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 **Goal:** Implement the "Before/After" visual editing flow.
 
 1.  **Rasterization Logic:**
-    - When the LLM returns an answer, the frontend should render this as a background image (Layer 0) on the canvas.
+    - When the LLM returns an answer and user accepts, the frontend renders this as a background image (Layer 0) on the canvas.
 2.  **Overlay Layer:**
     - Allow the user to draw on a transparent layer (Layer 1) over the rasterized answer.
 3.  **Multi-Image Submission:**

@@ -25,7 +25,9 @@ The system utilizes a many-to-many relationship model to allow flexibility in ho
 *   **Project:** The highest level of organization. Defines the "Domain Context" (e.g., "iOS App Development").
 *   **Notebook:** A thematic collection of canvases. A notebook can be associated with one or more projects.
 *   **Canvas:** An individual drawing surface (a "Page"). Each canvas belongs to one notebook.
-*   **Canvas State (Version):** A snapshot containing the raster image, the transcription, and an optional **Code Mapping**. A Canvas has many Versions; the "current" state is the latest version.
+*   **Canvas State (Version):** A snapshot containing the raster image, the transcription, and an optional **Code Mapping**.
+    - Versions are identified by monotonically incrementing integers.
+    - To prevent database bloat, a configurable limit $N$ (defined in `ScribeConfig`) is enforced per canvas. When the version count exceeds $N$, the oldest version (lowest ID) is automatically reaped.
 
 **Relationship Map:**
 `Project` $\leftarrow(M:N)\rightarrow$ `Notebook` $\rightarrow(1:N)\rightarrow$ `Canvas` $\rightarrow(1:N)\rightarrow$ `Version` $\rightarrow(1:1)\rightarrow$ `CodeMapping`
@@ -78,7 +80,7 @@ To bring build/test failures back to the user:
 Users must be able to organize their thoughts across multiple pages within a single notebook.
 - **Page Creation:** Users can add a new blank `Canvas` metadata record to the currently active notebook.
 - **Page Selection:** Users can browse a list of all canvases within a notebook. Selecting a canvas triggers a load of its most recent `CanvasVersion` (raster image and transcription).
-- **Persistence:** "Saving" a page consists of creating a new `CanvasVersion` snapshot.
+- **Persistence:** "Saving" a page consists of creating a new `CanvasVersion` snapshot. The system automatically prunes versions older than the configured limit $N$.
 
 ---
 
@@ -87,6 +89,7 @@ Users must be able to organize their thoughts across multiple pages within a sin
 ### 4.1 API Endpoints
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
+| `/config` | `GET/PATCH` | View or update system configuration (e.g., `maxCanvasVersions`). |
 | `/projects` | `GET/POST` | Manage projects and linked VCS repositories. |
 | `/projects/:id/notebooks` | `GET/POST` | List/Create notebooks linked to a project. |
 | `/notebooks/:id/canvases` | `GET` | List all canvas pages belonging to a specific notebook. |
@@ -112,6 +115,7 @@ The frontend uses a **Layered Canvas Stack**:
 ### Phase 1: Foundation
 - Implement PostgreSQL schema for Projects $\rightarrow$ Notebooks $\rightarrow$ Canvases $\rightarrow$ Versions.
 - Build basic CRUD API for organizational hierarchy and version snapshots.
+- Implement version retention logic (reaper task) based on $N$ versions.
 
 ### Phase 2: Async Flow & Inbox
 - Implement job queue for LLM requests.

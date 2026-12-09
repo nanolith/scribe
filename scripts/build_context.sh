@@ -24,3 +24,9 @@ echo "UI Design Document"
 echo "---"
 
 gather_context docs markdown "design_ui.md"
+
+echo "---"
+echo "Implementation Plan"
+echo "---"
+
+gather_context docs markdown "implementation_plan.md"

@@ -3,23 +3,26 @@
 This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implementation into logical phases, moving from the backend abstraction to the frontend interaction.
 
 ## Phase 1: Domain Modeling & Storage Abstraction
-**Goal:** Establish a database-agnostic layer bound in a monad stack.
+**Goal:** Establish a database-agnostic layer bound in a monad stack with version retention.
 
-1.  **Define Domain Types:** Create a `Domain.hs` file. Define `Project`, `Notebook`, `Canvas`, and `CanvasVersion` records.
-2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes functions for both hierarchy and content:
-    - `loadNotebooks :: m [Notebook]`
-    - `saveNotebook :: Notebook -> m ()`
-    - `loadCanvases :: NotebookId -> m [Canvas]` (Retrieve all pages for a notebook)
-    - `saveCanvas :: Canvas -> m ()` (Create/Update page metadata)
-    - `saveVersion :: CanvasVersion -> m ()` (Persist image and transcription)
-    - `loadLatestVersion :: CanvasId -> m (Maybe CanvasVersion)` (Retrieve most recent state)
-3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar` to hold `Map NotebookId Notebook` and `Map CanvasId [CanvasVersion]`.
+1.  **Define Domain Types:** Create a `Domain.hs` file.
+    - Define `Project`, `Notebook`, `Canvas`, and `CanvasVersion`.
+    - Ensure `VersionId` is a monotonically incrementing `Int`.
+    - Define `ScribeConfig` to hold the `maxCanvasVersions` (N) value.
+2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes:
+    - **Config:** `loadConfig`, `saveConfig`.
+    - **Hierarchy:** `loadNotebooks`, `saveNotebook`, `loadCanvases`, `saveCanvas`.
+    - **Content:** `saveVersion`, `loadLatestVersion`, `loadVersions`, `deleteOldestVersion`.
+3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar`.
+    - Implement the storage of versions as a `Map CanvasId [CanvasVersion]`.
+    - **Retention Logic:** In `saveVersion`, check if the number of versions for the canvas exceeds `maxCanvasVersions`. If so, delete the version with the lowest `VersionId`.
 4.  **Define the App Stack:** Implement a monad stack (e.g., `newtype AppM a = AppM { runAppM :: ReaderT AppConfig IO a }`).
 
 ## Phase 2: Backend API Expansion
 **Goal:** Transition from a single `/transcribe` endpoint to a structured API.
 
 1.  **Update Routes:** In `Main.hs`, implement the following Scotty routes:
+    - `GET/PATCH /config` $\rightarrow$ Manage `ScribeConfig`.
     - `GET /notebooks` $\rightarrow$ calls `loadNotebooks`.
     - `POST /notebooks` $\rightarrow$ calls `saveNotebook`.
     - `GET /notebooks/:id/canvases` $\rightarrow$ calls `loadCanvases`.

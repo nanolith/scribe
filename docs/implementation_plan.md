@@ -1,0 +1,61 @@
+# Implementation Plan: Scribe Prototype
+
+This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implementation into logical phases, moving from the backend abstraction to the frontend interaction.
+
+## Phase 1: Domain Modeling & Storage Abstraction
+**Goal:** Establish a database-agnostic layer bound in a monad stack.
+
+1.  **Define Domain Types:** Create a `Domain.hs` file. Define `Project`, `Notebook`, `Canvas`, and `CanvasVersion` records.
+2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes functions limited to the domain:
+    - `loadNotebooks :: m [Notebook]`
+    - `saveNotebook :: Notebook -> m ()`
+    - `loadCanvas :: CanvasId -> m Canvas`
+    - `saveCanvas :: Canvas -> m ()`
+3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar` or `IORef` to hold the state in a `Map`.
+4.  **Define the App Stack:** Implement a monad stack (e.g., `newtype AppM a = AppM { runAppM :: ReaderT AppConfig IO a }`).
+    - The `AppConfig` should hold the chosen `ScribeStore` implementation.
+    - This allows switching stores at runtime based on a configuration flag.
+
+## Phase 2: Backend API Expansion
+**Goal:** Transition from a single `/transcribe` endpoint to a structured API.
+
+1.  **Update Routes:** In `Main.hs`, implement the following Scotty routes:
+    - `GET /notebooks` $\rightarrow$ calls `loadNotebooks`.
+    - `POST /notebooks` $\rightarrow$ calls `saveNotebook`.
+    - `POST /canvas/submit` $\rightarrow$ handles the image upload and LLM orchestration.
+2.  **Refactor `callGemma`:** Modify the LLM call to accept a "context" object (including the current notebook name and any "Before" images for the iterative loop).
+
+## Phase 3: Frontend Shell & Mode-Driven UI
+**Goal:** Implement the layout and basic state management.
+
+1.  **Layout Implementation:**
+    - Create the slim left-hand menu (Inbox + Notebook Dropdown).
+    - Implement the bottom Context Bar (hidden by default).
+2.  **Canvas Controls:**
+    - Remove the auto-timer from the current `index.html`.
+    - Add a "Submit" button that triggers the `/canvas/submit` call.
+3.  **Command Recognition:**
+    - Update the frontend to send the canvas image to the LLM.
+    - Implement logic to handle LLM responses that are identified as "Commands" (e.g., if the LLM returns a JSON payload indicating a notebook should be created).
+
+## Phase 4: LLM Tooling & Context Bar
+**Goal:** Enable the LLM to interact with the UI and the data store.
+
+1.  **Implement Tool Definitions:** Define the JSON schema for tools: `list_notebooks`, `create_notebook`, and `create_ui_action`.
+2.  **Tool Execution Loop:**
+    - Modify the backend to parse tool calls from Gemma 4.
+    - If `create_ui_action` is called, the API response should include an `actions` array.
+3.  **Frontend Action Rendering:**
+    - When the frontend receives an `actions` array, render the corresponding buttons in the bottom Context Bar.
+
+## Phase 5: Iterative Rasterization Loop
+**Goal:** Implement the "Before/After" visual editing flow.
+
+1.  **Rasterization Logic:**
+    - When the LLM returns an answer, the frontend should render this as a background image (Layer 0) on the canvas.
+2.  **Overlay Layer:**
+    - Allow the user to draw on a transparent layer (Layer 1) over the rasterized answer.
+3.  **Multi-Image Submission:**
+    - Update the `Submit` function to send two images: the original rasterized answer (Before) and the current canvas state including edits (After).
+4.  **Prompt Engineering:**
+    - Update the system prompt to instruct Gemma 4: *"You are receiving a 'Before' image of your previous answer and an 'After' image containing user edits (cross-outs and margin notes). Please provide the updated final text."*

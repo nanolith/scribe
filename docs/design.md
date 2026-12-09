@@ -24,8 +24,8 @@ The system utilizes a many-to-many relationship model to allow flexibility in ho
 
 *   **Project:** The highest level of organization. Defines the "Domain Context" (e.g., "iOS App Development").
 *   **Notebook:** A thematic collection of canvases. A notebook can be associated with one or more projects.
-*   **Canvas:** An individual drawing surface. Each canvas belongs to one notebook.
-*   **Canvas State (Version):** A snapshot containing the raster image, the transcription, and an optional **Code Mapping** (pointing to a specific file and line range in a source project).
+*   **Canvas:** An individual drawing surface (a "Page"). Each canvas belongs to one notebook.
+*   **Canvas State (Version):** A snapshot containing the raster image, the transcription, and an optional **Code Mapping**. A Canvas has many Versions; the "current" state is the latest version.
 
 **Relationship Map:**
 `Project` $\leftarrow(M:N)\rightarrow$ `Notebook` $\rightarrow(1:N)\rightarrow$ `Canvas` $\rightarrow(1:N)\rightarrow$ `Version` $\rightarrow(1:1)\rightarrow$ `CodeMapping`
@@ -40,18 +40,19 @@ LLM responses are treated as "Proposed Changes" rather than final text.
 - **Asynchronous Processing:** Requests are queued; users continue working while the LLM processes.
 - **The Inbox View:** A centralized dashboard aggregating responses from all notebooks.
 - **Review Workflow:**
-    - **Accept:** Commits changes to the canvas transcription. If a `CodeMapping` exists, this triggers the **Code Synchronization Engine**.
+    - **Accept:** Commits changes to the canvas transcription. This creates a new `CanvasVersion`. If a `CodeMapping` exists, this triggers the **Code Synchronization Engine**.
     - **Reject:** Discards the suggestion.
     - **Refine:** Sends the result back to the LLM with additional handwritten or typed instructions.
 
 ### 3.2 The Iterative Rasterization Loop (Editing Mechanism)
 Instead of traditional text cursors, editing is handled visually:
 1. **Capture:** User writes on Canvas A $\rightarrow$ LLM transcribes.
-2. **Rasterize:** The system flattens Canvas A into a read-only background image.
-3. **Overlay:** This image becomes the background for Canvas B.
-4. **Correct:** The user strikes through text or writes corrections in a different color.
-5. **Recursive Prompt:** The LLM receives: (Old Image + New Overlays + Previous Transcription).
-6. **Result:** An updated transcription is sent to the **Inbox**.
+2. **Save:** The system saves a `CanvasVersion` (Image + Transcription).
+3. **Rasterize:** The system flattens that version into a read-only background image.
+4. **Overlay:** This image becomes the background for the next interaction on Canvas A.
+5. **Correct:** The user strikes through text or writes corrections.
+6. **Recursive Prompt:** The LLM receives: (Previous Version Image + New Overlays + Previous Transcription).
+7. **Result:** An updated transcription is sent to the **Inbox**.
 
 ### 3.3 Project Contexts & RAG
 Projects influence LLM behavior via:
@@ -75,9 +76,9 @@ To bring build/test failures back to the user:
 
 ### 3.6 Canvas Management
 Users must be able to organize their thoughts across multiple pages within a single notebook.
-- **Page Creation:** Users can add a new blank canvas to the currently active notebook.
-- **Page Selection:** Users can browse a list of all canvases within a notebook and switch the active workspace to a specific canvas.
-- **Persistence:** Selecting a canvas triggers a load of its most recent `CanvasVersion` (raster image and transcription).
+- **Page Creation:** Users can add a new blank `Canvas` metadata record to the currently active notebook.
+- **Page Selection:** Users can browse a list of all canvases within a notebook. Selecting a canvas triggers a load of its most recent `CanvasVersion` (raster image and transcription).
+- **Persistence:** "Saving" a page consists of creating a new `CanvasVersion` snapshot.
 
 ---
 
@@ -88,9 +89,11 @@ Users must be able to organize their thoughts across multiple pages within a sin
 | :--- | :--- | :--- |
 | `/projects` | `GET/POST` | Manage projects and linked VCS repositories. |
 | `/projects/:id/notebooks` | `GET/POST` | List/Create notebooks linked to a project. |
-| `/notebooks/:id/canvases` | `GET` | List all canvases belonging to a specific notebook. |
-| `/notebooks/:id/canvases` | `POST` | Create a new canvas page in the specified notebook. |
-| `/canvas/:id/snapshot` | `POST` | Upload image and request LLM processing. |
+| `/notebooks/:id/canvases` | `GET` | List all canvas pages belonging to a specific notebook. |
+| `/notebooks/:id/canvases` | `POST` | Create a new blank canvas page (metadata only). |
+| `/canvas/:id/version` | `GET` | Retrieve the latest `CanvasVersion` (image + text). |
+| `/canvas/:id/version` | `POST` | Save a new snapshot (image + transcription). |
+| `/canvas/:id/snapshot` | `POST` | Upload image $\rightarrow$ Trigger LLM $\rightarrow$ Create Version on Accept. |
 | `/inbox` | `GET` | Retrieve all pending LLM responses. |
 | `/inbox/:id/action` | `PATCH` | `Accept`/`Reject`/`Refine`. Trigger Code Sync on Accept. |
 | `/webhooks/ci` | `POST` | Receive CI failure logs to generate Feedback Canvases. |
@@ -107,8 +110,8 @@ The frontend uses a **Layered Canvas Stack**:
 ## 5. Roadmap
 
 ### Phase 1: Foundation
-- Implement PostgreSQL schema for Projects $\rightarrow$ Notebooks $\rightarrow$ Canvases.
-- Build basic CRUD API for organizational hierarchy.
+- Implement PostgreSQL schema for Projects $\rightarrow$ Notebooks $\rightarrow$ Canvases $\rightarrow$ Versions.
+- Build basic CRUD API for organizational hierarchy and version snapshots.
 
 ### Phase 2: Async Flow & Inbox
 - Implement job queue for LLM requests.

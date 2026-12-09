@@ -22,6 +22,7 @@ import Data.Maybe (listToMaybe)
 -- | The internal state of the in-memory database
 data StoreState = StoreState
   { config    :: ScribeConfig
+  , projects  :: Map ProjectId Project
   , notebooks :: Map NotebookId Notebook
   , canvases  :: Map CanvasId Canvas
   , versions  :: Map CanvasId [CanvasVersion]
@@ -31,6 +32,7 @@ data StoreState = StoreState
 initStoreState :: StoreState
 initStoreState = StoreState
     (ScribeConfig 10) -- Default N = 10
+    Map.empty
     Map.empty
     Map.empty
     Map.empty
@@ -49,6 +51,21 @@ instance MonadScribeStore InMemoryStoreM where
     saveConfig cfg = do
         tvar <- ask
         liftIO $ atomically $ modifyTVar' tvar $ \s -> s { config = cfg }
+
+    loadProjects = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ Map.elems (projects state)
+
+    saveProject project = do
+        tvar <- ask
+        liftIO $ atomically $ modifyTVar' tvar $ \s ->
+            s { projects = Map.insert (projectId project) project (projects s) }
+
+    loadProject pid = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ Map.lookup pid (projects state)
 
     loadNotebooks = do
         tvar <- ask

@@ -10,7 +10,7 @@ build-type:         Simple
 
 executable scribe
     main-is:          Main.hs
-    other-modules:    Domain
+    other-modules:    Domain, Store
     hs-source-dirs:   src
     build-depends:    base >= 4.14 && < 5,
                       scotty,

@@ -16,6 +16,7 @@ executable scribe
                       bytestring,
                       base >= 4.14 && < 5,
                       containers,
+                      mtl,
                       http-client,
                       http-conduit,
                       scotty,

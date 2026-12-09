@@ -9,6 +9,7 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 2.  **Create the Store Interface:** Define a typeclass `MonadScribeStore m` that includes functions limited to the domain:
     - `loadNotebooks :: m [Notebook]`
     - `saveNotebook :: Notebook -> m ()`
+    - `loadCanvases :: NotebookId -> m [Canvas]` (Retrieve all pages for a notebook)
     - `loadCanvas :: CanvasId -> m Canvas`
     - `saveCanvas :: Canvas -> m ()`
 3.  **Implement In-Memory Store:** Create an `InMemoryStore.hs` using `TVar` or `IORef` to hold the state in a `Map`.
@@ -22,6 +23,8 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 1.  **Update Routes:** In `Main.hs`, implement the following Scotty routes:
     - `GET /notebooks` $\rightarrow$ calls `loadNotebooks`.
     - `POST /notebooks` $\rightarrow$ calls `saveNotebook`.
+    - `GET /notebooks/:id/canvases` $\rightarrow$ calls `loadCanvases`.
+    - `POST /notebooks/:id/canvases` $\rightarrow$ handles creation of a new canvas page.
     - `POST /canvas/submit` $\rightarrow$ handles the image upload and LLM orchestration.
 2.  **Refactor `callGemma`:** Modify the LLM call to accept a "context" object (including the current notebook name and any "Before" images for the iterative loop).
 
@@ -30,18 +33,20 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 
 1.  **Layout Implementation:**
     - Create the slim left-hand menu (Inbox + Notebook Dropdown).
+    - Implement the **Canvas Navigator** (nested list under the notebook selector).
     - Implement the bottom Context Bar (hidden by default).
 2.  **Canvas Controls:**
-    - Remove the auto-timer from the current `index.html`.
-    - Add a "Submit" button that triggers the `/canvas/submit` call.
+    - Implement the `[+] New Page` button in the Navigator.
+    - Implement the "Submit" button that triggers the `/canvas/submit` call.
+    - Add logic to switch active canvases by calling the API and updating the drawing surface.
 3.  **Command Recognition:**
     - Update the frontend to send the canvas image to the LLM.
-    - Implement logic to handle LLM responses that are identified as "Commands" (e.g., if the LLM returns a JSON payload indicating a notebook should be created).
+    - Implement logic to handle LLM responses that are identified as "Commands" (e.g., if the LLM returns a JSON payload indicating a notebook or canvas should be created).
 
 ## Phase 4: LLM Tooling & Context Bar
 **Goal:** Enable the LLM to interact with the UI and the data store.
 
-1.  **Implement Tool Definitions:** Define the JSON schema for tools: `list_notebooks`, `create_notebook`, and `create_ui_action`.
+1.  **Implement Tool Definitions:** Define the JSON schema for tools: `list_notebooks`, `create_notebook`, `list_canvases`, and `create_ui_action`.
 2.  **Tool Execution Loop:**
     - Modify the backend to parse tool calls from Gemma 4.
     - If `create_ui_action` is called, the API response should include an `actions` array.

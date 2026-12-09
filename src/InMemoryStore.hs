@@ -45,6 +45,12 @@ instance MonadScribeStore InMemoryStoreM where
         liftIO $ atomically $ modifyTVar' tvar $ \s ->
             s { notebooks = Map.insert (notebookId notebook) notebook (notebooks s) }
 
+    loadCanvases nid = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        -- Filter all canvases to find those belonging to the requested notebook
+        return $ filter (\c -> canvasNotebookId c == nid) (Map.elems (canvases state))
+
     loadCanvas cid = do
         tvar <- ask
         state <- liftIO $ readTVarIO tvar

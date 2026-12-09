@@ -16,6 +16,9 @@ class Monad m => MonadScribeStore m where
     -- | Persist a new notebook or update an existing one.
     saveNotebook :: Notebook -> m ()
 
+    -- | Retrieve all canvases belonging to a specific notebook.
+    loadCanvases :: NotebookId -> m [Canvas]
+
     -- | Retrieve a specific canvas by its ID.
     -- Returns Nothing if the canvas is not found.
     loadCanvas :: CanvasId -> m (Maybe Canvas)

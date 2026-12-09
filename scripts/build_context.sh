@@ -18,3 +18,9 @@ echo "Design Document"
 echo "---"
 
 gather_context docs markdown "design.md"
+
+echo "---"
+echo "UI Design Document"
+echo "---"
+
+gather_context docs markdown "design_ui.md"

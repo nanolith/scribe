@@ -6,22 +6,23 @@ module Store where
 import Domain
 
 -- | MonadScribeStore defines the interface for persisting and retrieving
--- the organizational hierarchy of Scribe.
--- This allows the application to remain agnostic of the underlying
--- database implementation.
+-- the organizational hierarchy and version history of Scribe.
 class Monad m => MonadScribeStore m where
-    -- | Retrieve all notebooks across all projects.
-    loadNotebooks :: m [Notebook]
+    -- | Configuration Management
+    loadConfig :: m ScribeConfig
+    saveConfig :: ScribeConfig -> m ()
 
-    -- | Persist a new notebook or update an existing one.
+    -- | Notebooks
+    loadNotebooks :: m [Notebook]
     saveNotebook :: Notebook -> m ()
 
-    -- | Retrieve all canvases belonging to a specific notebook.
+    -- | Canvases
     loadCanvases :: NotebookId -> m [Canvas]
-
-    -- | Retrieve a specific canvas by its ID.
-    -- Returns Nothing if the canvas is not found.
     loadCanvas :: CanvasId -> m (Maybe Canvas)
-
-    -- | Persist a new canvas or update an existing one.
     saveCanvas :: Canvas -> m ()
+
+    -- | Versions
+    saveVersion :: CanvasVersion -> m ()
+    loadLatestVersion :: CanvasId -> m (Maybe CanvasVersion)
+    loadVersions :: CanvasId -> m [CanvasVersion]
+    deleteOldestVersion :: CanvasId -> m ()

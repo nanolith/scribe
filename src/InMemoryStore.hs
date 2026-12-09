@@ -16,25 +16,40 @@ import Control.Concurrent.STM
 import Control.Monad.Reader
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
+import Data.List (sortOn)
+import Data.Maybe (listToMaybe)
 
 -- | The internal state of the in-memory database
 data StoreState = StoreState
-  { notebooks :: Map NotebookId Notebook
+  { config    :: ScribeConfig
+  , notebooks :: Map NotebookId Notebook
   , canvases  :: Map CanvasId Canvas
+  , versions  :: Map CanvasId [CanvasVersion]
   } deriving (Show)
 
 -- | Initial empty state
 initStoreState :: StoreState
-initStoreState = StoreState Map.empty Map.empty
+initStoreState = StoreState
+    (ScribeConfig 10) -- Default N = 10
+    Map.empty
+    Map.empty
+    Map.empty
 
 -- | The Monad wrapper for the In-Memory store.
--- It uses ReaderT to pass around the TVar containing our state.
 newtype InMemoryStoreM a = InMemoryStoreM
   { unInMemoryStoreM :: ReaderT (TVar StoreState) IO a
   } deriving (Functor, Applicative, Monad, MonadIO, MonadReader (TVar StoreState))
 
--- | Implementation of the Store interface for the in-memory backend.
 instance MonadScribeStore InMemoryStoreM where
+    loadConfig = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ config state
+
+    saveConfig cfg = do
+        tvar <- ask
+        liftIO $ atomically $ modifyTVar' tvar $ \s -> s { config = cfg }
+
     loadNotebooks = do
         tvar <- ask
         state <- liftIO $ readTVarIO tvar
@@ -48,7 +63,6 @@ instance MonadScribeStore InMemoryStoreM where
     loadCanvases nid = do
         tvar <- ask
         state <- liftIO $ readTVarIO tvar
-        -- Filter all canvases to find those belonging to the requested notebook
         return $ filter (\c -> canvasNotebookId c == nid) (Map.elems (canvases state))
 
     loadCanvas cid = do
@@ -61,6 +75,42 @@ instance MonadScribeStore InMemoryStoreM where
         liftIO $ atomically $ modifyTVar' tvar $ \s ->
             s { canvases = Map.insert (canvasId canvas) canvas (canvases s) }
 
--- | Helper to execute an InMemoryStoreM action given a TVar of the state.
+    saveVersion version = do
+        tvar <- ask
+        liftIO $ atomically $ do
+            state <- readTVar tvar
+            let cid = versionCanvasId version
+            let currentVersions = Map.findWithDefault [] cid (versions state)
+            let updatedVersions = version : currentVersions
+
+            -- Apply retention policy immediately (Reaper logic)
+            let limit = maxCanvasVersions (config state)
+            let prunedVersions = if length updatedVersions > limit
+                                 then drop 1 (sortOn versionId updatedVersions)
+                                 else updatedVersions
+
+            modifyTVar' tvar $ \s ->
+                s { versions = Map.insert cid prunedVersions (versions s) }
+
+    loadLatestVersion cid = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        let vs = Map.findWithDefault [] cid (versions state)
+        -- Return the version with the highest ID
+        return $ listToMaybe $ reverse $ sortOn versionId vs
+
+    loadVersions cid = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ Map.findWithDefault [] cid (versions state)
+
+    deleteOldestVersion cid = do
+        tvar <- ask
+        liftIO $ atomically $ modifyTVar' tvar $ \s ->
+            let vs = Map.findWithDefault [] cid (versions s)
+            in case sortOn versionId vs of
+                (_:rest) -> s { versions = Map.insert cid rest (versions s) }
+                []       -> s
+
 runInMemoryStore :: TVar StoreState -> InMemoryStoreM a -> IO a
 runInMemoryStore tvar action = runReaderT (unInMemoryStoreM action) tvar

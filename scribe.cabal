@@ -12,13 +12,15 @@ executable scribe
     main-is:          Main.hs
     other-modules:    Domain, Store
     hs-source-dirs:   src
-    build-depends:    base >= 4.14 && < 5,
-                      scotty,
-                      text,
-                      http-conduit,
+    build-depends:    aeson,
+                      bytestring,
+                      base >= 4.14 && < 5,
+                      containers,
                       http-client,
-                      aeson,
-                      transformers,
-                      bytestring
+                      http-conduit,
+                      scotty,
+                      stm,
+                      text,
+                      transformers
     default-language: Haskell2010
     ghc-options:      -Wall -threaded -rtsopts -with-rtsopts=-N

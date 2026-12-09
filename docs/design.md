@@ -73,6 +73,12 @@ To bring build/test failures back to the user:
     - An LLM-generated "Hint" is written as an annotation.
 - **User Loop:** The user hand-writes a fix directly over the failing code on the canvas $\rightarrow$ triggers the Iterative Rasterization Loop $\rightarrow$ pushes the fix back to code via the Sync Engine.
 
+### 3.6 Canvas Management
+Users must be able to organize their thoughts across multiple pages within a single notebook.
+- **Page Creation:** Users can add a new blank canvas to the currently active notebook.
+- **Page Selection:** Users can browse a list of all canvases within a notebook and switch the active workspace to a specific canvas.
+- **Persistence:** Selecting a canvas triggers a load of its most recent `CanvasVersion` (raster image and transcription).
+
 ---
 
 ## 4. Technical Design
@@ -82,7 +88,8 @@ To bring build/test failures back to the user:
 | :--- | :--- | :--- |
 | `/projects` | `GET/POST` | Manage projects and linked VCS repositories. |
 | `/projects/:id/notebooks` | `GET/POST` | List/Create notebooks linked to a project. |
-| `/notebooks/:id/canvases` | `GET/POST` | List/Create canvases within a notebook. |
+| `/notebooks/:id/canvases` | `GET` | List all canvases belonging to a specific notebook. |
+| `/notebooks/:id/canvases` | `POST` | Create a new canvas page in the specified notebook. |
 | `/canvas/:id/snapshot` | `POST` | Upload image and request LLM processing. |
 | `/inbox` | `GET` | Retrieve all pending LLM responses. |
 | `/inbox/:id/action` | `PATCH` | `Accept`/`Reject`/`Refine`. Trigger Code Sync on Accept. |

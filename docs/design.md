@@ -11,10 +11,10 @@ The core of the system shifts from a "single-canvas" tool to a hierarchical orga
 
 ### 2.1 High-Level Overview
 The system follows a Client-Server architecture:
-- **Frontend:** A rich web application (React/Svelte) managing layered canvases and the Inbox state.
+- **Frontend:** A rich web application (JS/elm) managing layered canvases and the Inbox state.
 - **Backend:** A Haskell-based API managing business logic, project hierarchies, and LLM orchestration.
 - **Database:** PostgreSQL for relational data (projects, notebooks, mappings to source code).
-- **Storage:** Object store (S3/Local) for rasterized canvas snapshots.
+- **Storage:** Object store (Local) for rasterized canvas snapshots.
 - **Integrations:**
     - **VCS Provider:** Integration with Git (GitHub/GitLab) for code commits.
     - **CI Gateway:** Webhook listeners for build system feedback.
@@ -55,7 +55,7 @@ Instead of traditional text cursors, editing is handled visually:
 
 ### 3.3 Project Contexts & RAG
 Projects influence LLM behavior via:
-- **System Prompts:** Domain-specific instructions (e.g., "You are an expert Rust engineer").
+- **System Prompts:** Domain-specific instructions (e.g., "You are an expert C engineer").
 - **RAG (Retrieval-Augmented Generation):** The backend indexes the linked source code project. When a user asks a question on a canvas, the system injects relevant code snippets into the LLM context.
 
 ### 3.4 Code Synchronization Engine (Scribe $\rightarrow$ Code)

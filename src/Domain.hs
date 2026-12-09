@@ -15,7 +15,15 @@ newtype NotebookId =
 newtype CanvasId   =
   CanvasId Text   deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
 newtype VersionId  =
-  VersionId Text  deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
+  VersionId Int   deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON, Enum)
+
+-- | Global application configuration
+data ScribeConfig = ScribeConfig
+  { maxCanvasVersions :: Int
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON ScribeConfig
+instance FromJSON ScribeConfig
 
 -- | The highest level of organization.
 -- Defines the "Domain Context" (e.g., "iOS App Development").
@@ -58,7 +66,6 @@ data CanvasVersion = CanvasVersion
   , versionCodeMapping   :: Maybe CodeMapping
   } deriving (Show, Eq, Generic)
 
--- Now Generic derivation works because Text has ToJSON/FromJSON instances.
 instance ToJSON CanvasVersion
 instance FromJSON CanvasVersion
 

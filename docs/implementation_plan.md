@@ -21,16 +21,25 @@ This plan is designed for an LLM (Gemma 4 31B) to follow. It breaks the implemen
 ## Phase 2: Backend API Expansion
 **Goal:** Transition from a single `/transcribe` endpoint to a structured API.
 
-1.  **Update Routes:** In `Main.hs`, implement the following Scotty routes:
-    - `GET/PATCH /config` $\rightarrow$ Manage `ScribeConfig`.
-    - `GET /notebooks` $\rightarrow$ calls `loadNotebooks`.
-    - `POST /notebooks` $\rightarrow$ calls `saveNotebook`.
-    - `GET /notebooks/:id/canvases` $\rightarrow$ calls `loadCanvases`.
-    - `POST /notebooks/:id/canvases` $\rightarrow$ calls `saveCanvas` (creates a new page).
-    - `GET /canvas/:id/version` $\rightarrow$ calls `loadLatestVersion`.
-    - `POST /canvas/:id/version` $\rightarrow$ calls `saveVersion`.
-    - `POST /canvas/submit` $\rightarrow$ orchestrates image upload $\rightarrow$ LLM call $\rightarrow$ Inbox entry.
-2.  **Refactor `callGemma`:** Modify the LLM call to accept a "context" object (including the current notebook name and any "Before" images for the iterative loop).
+### 2.1 Route Implementation
+Each subtask requires implementing the Scotty route in `Main.hs` and wiring it to the appropriate `MonadScribeStore` function via `AppM`.
+
+*   **2.1.1 `GET /config`**: Retrieve the current `ScribeConfig`.
+*   **2.1.2 `PATCH /config`**: Update `ScribeConfig` (e.g., changing the version retention limit $N$).
+*   **2.1.3 `GET /notebooks`**: List all available notebooks.
+*   **2.1.4 `POST /notebooks`**: Create a new notebook.
+*   **2.1.5 `GET /notebooks/:id/canvases`**: List all canvas pages belonging to a specific notebook.
+*   **2.1.6 `POST /notebooks/:id/canvases`**: Create a new blank canvas page (metadata only) within a notebook.
+*   **2.1.7 `GET /canvas/:id/version`**: Retrieve the latest `CanvasVersion` (image + transcription) for a specific canvas.
+*   **2.1.8 `POST /canvas/:id/version`**: Manually save a new snapshot (image + transcription) to the version history.
+*   **2.1.9 `POST /canvas/submit`**: Orchestrate the "Submit" workflow:
+    1. Receive image data.
+    2. Save current state as a `CanvasVersion`.
+    3. Trigger LLM call.
+    4. Create an Inbox entry with the result.
+
+### 2.2 LLM Refactoring
+*   **Refactor `callGemma`**: Modify the LLM call to accept a "context" object (including the current notebook name, project context, and any "Before" images for the iterative loop).
 
 ## Phase 3: Frontend Shell & Mode-Driven UI
 **Goal:** Implement the layout and basic state management.

@@ -3,6 +3,7 @@
 
 module Application
     ( createNotebook
+    , getCanvases
     , getConfig
     , getNotebooks
     , transcribeImage
@@ -33,6 +34,10 @@ updateConfig cfg = saveConfig cfg
 -- | Retrieves all available notebooks.
 getNotebooks :: AppM [Notebook]
 getNotebooks = loadNotebooks
+
+-- | Retrieves all canvases belonging to a specific notebook.
+getCanvases :: NotebookId -> AppM [Canvas]
+getCanvases nid = loadCanvases nid
 
 -- | Creates a new notebook in the store.
 createNotebook :: Notebook -> AppM Notebook

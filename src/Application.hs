@@ -6,6 +6,7 @@ module Application
     , createNotebook
     , getCanvases
     , getConfig
+    , getLatestCanvasVersion
     , getNotebooks
     , transcribeImage
     , updateConfig
@@ -39,6 +40,10 @@ getNotebooks = loadNotebooks
 -- | Retrieves all canvases belonging to a specific notebook.
 getCanvases :: NotebookId -> AppM [Canvas]
 getCanvases nid = loadCanvases nid
+
+-- | Retrieves the latest version (image and transcription) of a specific canvas.
+getLatestCanvasVersion :: CanvasId -> AppM (Maybe CanvasVersion)
+getLatestCanvasVersion cid = loadLatestVersion cid
 
 -- | Creates a new notebook in the store.
 createNotebook :: Notebook -> AppM Notebook

@@ -34,6 +34,11 @@ main = do
       nbooks <- liftIO $ runAppM appCfg getNotebooks
       json nbooks
 
+    post "/notebooks" $ do
+      notebook <- jsonData
+      created <- liftIO $ runAppM appCfg (createNotebook notebook)
+      json created
+
     post "/transcribe" $ do
       b64Image <- body
       transcribed <- liftIO $ runAppM appCfg (transcribeImage b64Image)

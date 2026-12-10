@@ -8,6 +8,7 @@ module Application
     , getConfig
     , getLatestCanvasVersion
     , getNotebooks
+    , saveCanvasVersion
     , transcribeImage
     , updateConfig
     ) where
@@ -17,6 +18,7 @@ import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject)
 import Data.Aeson.Types (parseMaybe, Parser)
 import Network.HTTP.Client (responseTimeoutMicro)
 import Network.HTTP.Simple
+import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
 import qualified Data.ByteString.Lazy as LBS
@@ -56,6 +58,17 @@ createCanvas :: Canvas -> AppM Canvas
 createCanvas canvas = do
     saveCanvas canvas
     return canvas
+
+-- | Saves a new snapshot to the canvas version history, automatically incrementing the VersionId.
+saveCanvasVersion :: CanvasId -> T.Text -> T.Text -> Maybe CodeMapping -> AppM CanvasVersion
+saveCanvasVersion cid img txt mapping = do
+    latest <- loadLatestVersion cid
+    let newVid = case latest of
+                   Just v  -> succ (versionId v)
+                   Nothing -> VersionId 1
+    let version = CanvasVersion newVid cid img txt mapping
+    saveVersion version
+    return version
 
 -- | Orchestrates the transcription of a base64 image via the LLM.
 transcribeImage :: LBS.ByteString -> AppM TL.Text

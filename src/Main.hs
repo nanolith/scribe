@@ -7,7 +7,7 @@ import qualified Data.Text.Lazy.IO as TLIO
 import App
 import InMemoryStore
 import Application
-import Domain (Canvas(..), CanvasId(..), NotebookId(..))
+import Domain (Canvas(..), CanvasId(..), NotebookId(..), VersionRequest(..))
 
 main :: IO ()
 main = do
@@ -59,6 +59,13 @@ main = do
       cid <- pathParam "id"
       let cId = CanvasId cid
       version <- liftIO $ runAppM appCfg (getLatestCanvasVersion cId)
+      json version
+
+    post "/canvas/:id/version" $ do
+      cid <- pathParam "id"
+      let cId = CanvasId cid
+      req <- jsonData :: ActionM VersionRequest
+      version <- liftIO $ runAppM appCfg (saveCanvasVersion cId (vrImage req) (vrTranscription req) (vrMapping req))
       json version
 
     post "/transcribe" $ do

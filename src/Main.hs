@@ -7,7 +7,7 @@ import qualified Data.Text.Lazy.IO as TLIO
 import App
 import InMemoryStore
 import Application
-import Domain (Canvas(..), NotebookId(..))
+import Domain (Canvas(..), CanvasId(..), NotebookId(..))
 
 main :: IO ()
 main = do
@@ -54,6 +54,12 @@ main = do
       let canvasWithId = canvas { canvasNotebookId = notebookId }
       created <- liftIO $ runAppM appCfg (createCanvas canvasWithId)
       json created
+
+    get "/canvas/:id/version" $ do
+      cid <- pathParam "id"
+      let cId = CanvasId cid
+      version <- liftIO $ runAppM appCfg (getLatestCanvasVersion cId)
+      json version
 
     post "/transcribe" $ do
       b64Image <- body

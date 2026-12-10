@@ -30,6 +30,10 @@ main = do
       liftIO $ runAppM appCfg (updateConfig cfg)
       json cfg -- Return the updated config
 
+    get "/notebooks" $ do
+      nbooks <- liftIO $ runAppM appCfg getNotebooks
+      json nbooks
+
     post "/transcribe" $ do
       b64Image <- body
       transcribed <- liftIO $ runAppM appCfg (transcribeImage b64Image)

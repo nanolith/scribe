@@ -10,7 +10,7 @@ build-type:         Simple
 
 executable scribe
     main-is:          Main.hs
-    other-modules:    App, Domain, InMemoryStore, Store
+    other-modules:    App, Application, Domain, InMemoryStore, Store
     hs-source-dirs:   src
     build-depends:    aeson,
                       bytestring,

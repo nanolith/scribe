@@ -25,6 +25,11 @@ main = do
       cfg <- liftIO $ runAppM appCfg getConfig
       json cfg
 
+    patch "/config" $ do
+      cfg <- jsonData
+      liftIO $ runAppM appCfg (updateConfig cfg)
+      json cfg -- Return the updated config
+
     post "/transcribe" $ do
       b64Image <- body
       transcribed <- liftIO $ runAppM appCfg (transcribeImage b64Image)

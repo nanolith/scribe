@@ -7,6 +7,7 @@ import qualified Data.Text.Lazy.IO as TLIO
 import App
 import InMemoryStore
 import Application
+import Domain (NotebookId(..))
 
 main :: IO ()
 main = do
@@ -38,6 +39,12 @@ main = do
       notebook <- jsonData
       created <- liftIO $ runAppM appCfg (createNotebook notebook)
       json created
+
+    get "/notebooks/:id/canvases" $ do
+      nid <- pathParam "id"
+      let notebookId = NotebookId nid
+      cvs <- liftIO $ runAppM appCfg (getCanvases notebookId)
+      json cvs
 
     post "/transcribe" $ do
       b64Image <- body

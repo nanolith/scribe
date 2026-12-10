@@ -4,6 +4,7 @@
 module Application
     ( getConfig
     , transcribeImage
+    , updateConfig
     ) where
 
 import Control.Monad.IO.Class (liftIO)
@@ -22,6 +23,10 @@ import Domain
 -- | Fetches the current system configuration.
 getConfig :: AppM ScribeConfig
 getConfig = loadConfig
+
+-- | Updates the system configuration.
+updateConfig :: ScribeConfig -> AppM ()
+updateConfig cfg = saveConfig cfg
 
 -- | Orchestrates the transcription of a base64 image via the LLM.
 transcribeImage :: LBS.ByteString -> AppM TL.Text

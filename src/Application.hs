@@ -2,7 +2,8 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Application
-    ( getConfig
+    ( createNotebook
+    , getConfig
     , getNotebooks
     , transcribeImage
     , updateConfig
@@ -32,6 +33,12 @@ updateConfig cfg = saveConfig cfg
 -- | Retrieves all available notebooks.
 getNotebooks :: AppM [Notebook]
 getNotebooks = loadNotebooks
+
+-- | Creates a new notebook in the store.
+createNotebook :: Notebook -> AppM Notebook
+createNotebook notebook = do
+    saveNotebook notebook
+    return notebook
 
 -- | Orchestrates the transcription of a base64 image via the LLM.
 transcribeImage :: LBS.ByteString -> AppM TL.Text

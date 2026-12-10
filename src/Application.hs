@@ -3,6 +3,7 @@
 
 module Application
     ( getConfig
+    , getNotebooks
     , transcribeImage
     , updateConfig
     ) where
@@ -27,6 +28,10 @@ getConfig = loadConfig
 -- | Updates the system configuration.
 updateConfig :: ScribeConfig -> AppM ()
 updateConfig cfg = saveConfig cfg
+
+-- | Retrieves all available notebooks.
+getNotebooks :: AppM [Notebook]
+getNotebooks = loadNotebooks
 
 -- | Orchestrates the transcription of a base64 image via the LLM.
 transcribeImage :: LBS.ByteString -> AppM TL.Text

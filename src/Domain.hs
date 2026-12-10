@@ -69,6 +69,16 @@ data CanvasVersion = CanvasVersion
 instance ToJSON CanvasVersion
 instance FromJSON CanvasVersion
 
+-- | Request object for creating a new version.
+data VersionRequest = VersionRequest
+  { vrImage         :: Text
+  , vrTranscription :: Text
+  , vrMapping       :: Maybe CodeMapping
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON VersionRequest
+instance FromJSON VersionRequest
+
 -- | Links a transcription block to a specific file and line range in a source
 -- project.
 data CodeMapping = CodeMapping

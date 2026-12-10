@@ -2,7 +2,8 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Application
-    ( createNotebook
+    ( createCanvas
+    , createNotebook
     , getCanvases
     , getConfig
     , getNotebooks
@@ -44,6 +45,12 @@ createNotebook :: Notebook -> AppM Notebook
 createNotebook notebook = do
     saveNotebook notebook
     return notebook
+
+-- | Creates a new canvas in the store.
+createCanvas :: Canvas -> AppM Canvas
+createCanvas canvas = do
+    saveCanvas canvas
+    return canvas
 
 -- | Orchestrates the transcription of a base64 image via the LLM.
 transcribeImage :: LBS.ByteString -> AppM TL.Text

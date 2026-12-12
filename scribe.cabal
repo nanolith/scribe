@@ -22,6 +22,7 @@ executable scribe
                       scotty,
                       stm,
                       text,
+                      time,
                       transformers
     default-language: Haskell2010
     ghc-options:      -Wall -threaded -rtsopts -with-rtsopts=-N

@@ -5,6 +5,7 @@ module Domain where
 
 import GHC.Generics (Generic)
 import Data.Text (Text)
+import qualified Data.Text.Lazy as TL
 import Data.Aeson (ToJSON, FromJSON)
 
 -- | Unique Identifiers for domain entities
@@ -16,6 +17,8 @@ newtype CanvasId   =
   CanvasId Text   deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
 newtype VersionId  =
   VersionId Int   deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON, Enum)
+newtype InboxId    =
+  InboxId Text    deriving (Show, Eq, Ord, Generic, ToJSON, FromJSON)
 
 -- | Global application configuration
 data ScribeConfig = ScribeConfig
@@ -26,18 +29,16 @@ instance ToJSON ScribeConfig
 instance FromJSON ScribeConfig
 
 -- | The highest level of organization.
--- Defines the "Domain Context" (e.g., "iOS App Development").
 data Project = Project
   { projectId      :: ProjectId
   , projectName    :: Text
-  , projectContext :: Text -- System prompt or domain instructions
+  , projectContext :: Text
   } deriving (Show, Eq, Generic)
 
 instance ToJSON Project
 instance FromJSON Project
 
 -- | A thematic collection of canvases.
--- Linked to projects via a many-to-many relationship.
 data Notebook = Notebook
   { notebookId         :: NotebookId
   , notebookName       :: Text
@@ -61,8 +62,8 @@ instance FromJSON Canvas
 data CanvasVersion = CanvasVersion
   { versionId            :: VersionId
   , versionCanvasId      :: CanvasId
-  , versionImage         :: Text           -- Changed from ByteString to Text (Base64/URI)
-  , versionTranscription :: Text           -- The LLM's decoded text
+  , versionImage         :: Text
+  , versionTranscription :: Text
   , versionCodeMapping   :: Maybe CodeMapping
   } deriving (Show, Eq, Generic)
 
@@ -79,8 +80,16 @@ data VersionRequest = VersionRequest
 instance ToJSON VersionRequest
 instance FromJSON VersionRequest
 
--- | Links a transcription block to a specific file and line range in a source
--- project.
+-- | Request object for submitting a canvas for transcription.
+data SubmitRequest = SubmitRequest
+  { srCanvasId :: CanvasId
+  , srImage    :: Text
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON SubmitRequest
+instance FromJSON SubmitRequest
+
+-- | Links a transcription block to a specific file and line range.
 data CodeMapping = CodeMapping
   { mappingFilePath  :: Text
   , mappingStartLine :: Int
@@ -89,3 +98,20 @@ data CodeMapping = CodeMapping
 
 instance ToJSON CodeMapping
 instance FromJSON CodeMapping
+
+-- | Inbox for LLM responses.
+data InboxStatus = Pending | Accepted | Rejected
+  deriving (Show, Eq, Generic)
+
+instance ToJSON InboxStatus
+instance FromJSON InboxStatus
+
+data InboxEntry = InboxEntry
+  { inboxId            :: InboxId
+  , inboxCanvasId      :: CanvasId
+  , inboxTranscription :: TL.Text
+  , inboxStatus        :: InboxStatus
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON InboxEntry
+instance FromJSON InboxEntry

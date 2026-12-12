@@ -31,3 +31,8 @@ class Monad m => MonadScribeStore m where
     loadLatestVersion  :: CanvasId -> m (Maybe CanvasVersion)
     loadVersions       :: CanvasId -> m [CanvasVersion]
     deleteOldestVersion :: CanvasId -> m ()
+
+    -- | Inbox
+    saveInboxEntry     :: InboxEntry -> m ()
+    loadInboxEntries   :: m [InboxEntry]
+    deleteInboxEntry   :: InboxId -> m ()

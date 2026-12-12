@@ -12,24 +12,18 @@ import Control.Monad.Reader
 import Control.Concurrent.STM
 import Store
 import InMemoryStore
--- REMOVED: import Domain (Redundant)
 
--- | Global application configuration and environment.
 data AppConfig = AppConfig
   { storeTVar :: TVar StoreState
   }
 
--- | The primary application monad stack.
 newtype AppM a = AppM
   { unAppM :: ReaderT AppConfig IO a
   } deriving (Functor, Applicative, Monad, MonadIO, MonadReader AppConfig)
 
--- | Execution function for the AppM stack.
--- RENAMED: 'config' to 'appCfg' to avoid shadowing InMemoryStore.config
 runAppM :: AppConfig -> AppM a -> IO a
 runAppM appCfg action = runReaderT (unAppM action) appCfg
 
--- | Implementation of the Store interface for the App stack.
 instance MonadScribeStore AppM where
     loadConfig = do
         tvar <- asks storeTVar
@@ -86,3 +80,15 @@ instance MonadScribeStore AppM where
     deleteOldestVersion cid = do
         tvar <- asks storeTVar
         liftIO $ runInMemoryStore tvar (deleteOldestVersion cid)
+
+    saveInboxEntry entry = do
+        tvar <- asks storeTVar
+        liftIO $ runInMemoryStore tvar (saveInboxEntry entry)
+
+    loadInboxEntries = do
+        tvar <- asks storeTVar
+        liftIO $ runInMemoryStore tvar loadInboxEntries
+
+    deleteInboxEntry iid = do
+        tvar <- asks storeTVar
+        liftIO $ runInMemoryStore tvar (deleteInboxEntry iid)

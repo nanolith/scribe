@@ -26,12 +26,14 @@ data StoreState = StoreState
   , notebooks :: Map NotebookId Notebook
   , canvases  :: Map CanvasId Canvas
   , versions  :: Map CanvasId [CanvasVersion]
+  , inbox     :: Map InboxId InboxEntry
   } deriving (Show)
 
 -- | Initial empty state
 initStoreState :: StoreState
 initStoreState = StoreState
     (ScribeConfig 10) -- Default N = 10
+    Map.empty
     Map.empty
     Map.empty
     Map.empty
@@ -100,7 +102,7 @@ instance MonadScribeStore InMemoryStoreM where
             let currentVersions = Map.findWithDefault [] cid (versions state)
             let updatedVersions = version : currentVersions
 
-            -- Apply retention policy immediately (Reaper logic)
+            -- Apply retention policy immediately
             let limit = maxCanvasVersions (config state)
             let prunedVersions = if length updatedVersions > limit
                                  then drop 1 (sortOn versionId updatedVersions)
@@ -113,7 +115,6 @@ instance MonadScribeStore InMemoryStoreM where
         tvar <- ask
         state <- liftIO $ readTVarIO tvar
         let vs = Map.findWithDefault [] cid (versions state)
-        -- Return the version with the highest ID
         return $ listToMaybe $ reverse $ sortOn versionId vs
 
     loadVersions cid = do
@@ -128,6 +129,21 @@ instance MonadScribeStore InMemoryStoreM where
             in case sortOn versionId vs of
                 (_:rest) -> s { versions = Map.insert cid rest (versions s) }
                 []       -> s
+
+    saveInboxEntry entry = do
+        tvar <- ask
+        liftIO $ atomically $ modifyTVar' tvar $ \s ->
+            s { inbox = Map.insert (inboxId entry) entry (inbox s) }
+
+    loadInboxEntries = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ Map.elems (inbox state)
+
+    deleteInboxEntry iid = do
+        tvar <- ask
+        liftIO $ atomically $ modifyTVar' tvar $ \s ->
+            s { inbox = Map.delete iid (inbox s) }
 
 runInMemoryStore :: TVar StoreState -> InMemoryStoreM a -> IO a
 runInMemoryStore tvar action = runReaderT (unInMemoryStoreM action) tvar

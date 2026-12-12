@@ -3,11 +3,13 @@
 import Control.Concurrent.STM (newTVarIO)
 import Web.Scotty
 import qualified Data.Text.Lazy.IO as TLIO
+import qualified Data.Text.Lazy as TL
+import qualified Data.Text.Lazy.Encoding as TLE
 
 import App
 import InMemoryStore
 import Application
-import Domain (Canvas(..), CanvasId(..), NotebookId(..), VersionRequest(..))
+import Domain (Canvas(..), CanvasId(..), NotebookId(..), VersionRequest(..), SubmitRequest(..))
 
 main :: IO ()
 main = do
@@ -29,7 +31,7 @@ main = do
     patch "/config" $ do
       cfg <- jsonData
       liftIO $ runAppM appCfg (updateConfig cfg)
-      json cfg -- Return the updated config
+      json cfg
 
     get "/notebooks" $ do
       nbooks <- liftIO $ runAppM appCfg getNotebooks
@@ -50,7 +52,6 @@ main = do
       nid <- pathParam "id"
       let notebookId = NotebookId nid
       canvas <- jsonData
-      -- Ensure the canvas is linked to the notebook specified in the URL
       let canvasWithId = canvas { canvasNotebookId = notebookId }
       created <- liftIO $ runAppM appCfg (createCanvas canvasWithId)
       json created
@@ -68,7 +69,18 @@ main = do
       version <- liftIO $ runAppM appCfg (saveCanvasVersion cId (vrImage req) (vrTranscription req) (vrMapping req))
       json version
 
+    post "/canvas/submit" $ do
+      req <- jsonData :: ActionM SubmitRequest
+      entry <- liftIO $ runAppM appCfg (submitCanvas req)
+      json entry
+
+    get "/inbox" $ do
+      entries <- liftIO $ runAppM appCfg getInbox
+      json entries
+
     post "/transcribe" $ do
-      b64Image <- body
-      transcribed <- liftIO $ runAppM appCfg (transcribeImage b64Image)
+      b64ImageBS <- body
+      -- Convert Lazy ByteString -> Lazy Text -> Strict Text
+      let b64ImageText = TL.toStrict $ TLE.decodeUtf8 b64ImageBS
+      transcribed <- liftIO $ runAppM appCfg (transcribeImage b64ImageText)
       text transcribed

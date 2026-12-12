@@ -11,6 +11,9 @@ module Application
     , saveCanvasVersion
     , transcribeImage
     , updateConfig
+    , submitCanvas
+    , getInbox
+    , updateInboxStatus
     ) where
 
 import Control.Monad.IO.Class (liftIO)
@@ -21,7 +24,7 @@ import Network.HTTP.Simple
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
-import qualified Data.ByteString.Lazy as LBS
+import Data.Time.Clock.POSIX (getPOSIXTime)
 
 import App
 import Store
@@ -59,7 +62,7 @@ createCanvas canvas = do
     saveCanvas canvas
     return canvas
 
--- | Saves a new snapshot to the canvas version history, automatically incrementing the VersionId.
+-- | Saves a new snapshot to the canvas version history.
 saveCanvasVersion :: CanvasId -> T.Text -> T.Text -> Maybe CodeMapping -> AppM CanvasVersion
 saveCanvasVersion cid img txt mapping = do
     latest <- loadLatestVersion cid
@@ -70,11 +73,44 @@ saveCanvasVersion cid img txt mapping = do
     saveVersion version
     return version
 
--- | Orchestrates the transcription of a base64 image via the LLM.
-transcribeImage :: LBS.ByteString -> AppM TL.Text
-transcribeImage rawBody = liftIO $ do
-    let base64Image = TLE.decodeUtf8 rawBody
+-- | Orchestrates the "Submit" workflow:
+-- 1. Save current image as a version (with empty transcription).
+-- 2. Call LLM to transcribe.
+-- 3. Create an entry in the Inbox for user review.
+submitCanvas :: SubmitRequest -> AppM InboxEntry
+submitCanvas req = do
+    let cid = srCanvasId req
+    let img = srImage req
 
+    -- 1. Save current state as a version (transcription is empty until accepted from inbox)
+    _ <- saveCanvasVersion cid img "" Nothing
+
+    -- 2. Trigger LLM call
+    transcription <- transcribeImage img
+
+    -- 3. Create Inbox entry
+    -- Generate a simple ID based on timestamp for the prototype
+    now <- liftIO getPOSIXTime
+    let iid = InboxId $ T.pack $ show (round now :: Integer)
+    let entry = InboxEntry iid cid transcription Pending
+    saveInboxEntry entry
+    return entry
+
+-- | Retrieves all pending LLM responses.
+getInbox :: AppM [InboxEntry]
+getInbox = loadInboxEntries
+
+-- | Updates the status of an inbox entry.
+updateInboxStatus :: InboxId -> InboxStatus -> AppM ()
+updateInboxStatus iid status = do
+    entries <- loadInboxEntries
+    case filter (\e -> inboxId e == iid) entries of
+        (e:_) -> saveInboxEntry e { inboxStatus = status }
+        []    -> return ()
+
+-- | Orchestrates the transcription of a base64 image via the LLM.
+transcribeImage :: T.Text -> AppM TL.Text
+transcribeImage base64Image = liftIO $ do
     let payload = object
           [ "model" .= ("mlx-community/gemma-4-31b-it-8bit" :: TL.Text)
           , "messages" .= [

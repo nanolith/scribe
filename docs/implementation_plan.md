@@ -38,8 +38,32 @@ Each subtask requires implementing the Scotty route in `Main.hs` and wiring it t
     3. Trigger LLM call.
     4. Create an Inbox entry with the result.
 
-### 2.2 LLM Refactoring
-*   **Refactor `callGemma`**: Modify the LLM call to accept a "context" object (including the current notebook name, project context, and any "Before" images for the iterative loop).
+### 2.2 LLM Refactoring & Contextual Orchestration
+**Goal:** Transform `transcribeImage` into a general-purpose `callGemma` function that supports Project contexts, multi-image iterative loops, and tool calling.
+
+*   **2.2.1 Domain Expansion for LLM:**
+    *   Update `Domain.hs` to include an `LLMRequest` type that supports a list of images (for Before/After loops) and a `ProjectContext` field.
+    *   Define a `GemmaResponse` type that can differentiate between a standard `Text` response and a `ToolCall` (e.g., `CreateNotebook`, `CreateUIAction`).
+
+*   **2.2.2 Implement Context Assembly:**
+    *   Create a function in `Application.hs` called `assembleLLMContext`.
+    *   This function must:
+        1. Look up the `Canvas` $\rightarrow$ `Notebook` $\rightarrow$ `Project` chain.
+        2. Retrieve the `projectContext` (the "Domain Context" like "Expert C Engineer").
+        3. Fetch the previous `CanvasVersion` transcription to provide as text context.
+
+*   **2.2.3 Multi-Image Support (Iterative Loop):**
+    *   Refactor `transcribeImage` into `callGemma`.
+    *   Update the payload construction to map a list of base64 images into the `messages` array, allowing Gemma to see the "Before" (previous version) and "After" (current edits) images.
+
+*   **2.2.4 Prompt Engineering for Tool Use:**
+    *   Update the System Prompt sent to Gemma.
+    *   Instruct the model to use a specific JSON format when it intends to perform a system action (e.g., `{"action": "create_notebook", "params": {"name": "..."}}`).
+    *   Add instructions for the "Iterative Loop": *"You are receiving a 'Before' image of your previous answer and an 'After' image containing user edits. Please reconcile these and provide the updated final text."*
+
+*   **2.2.5 Response Parsing & Action Dispatch:**
+    *   Update `extractResponse` in `Application.hs` to detect if the response is a tool call.
+    *   Implement a dispatcher that executes the requested action (e.g., calling `createNotebook` in the store) before returning the final text to the user.
 
 ## Phase 3: Frontend Shell & Mode-Driven UI
 **Goal:** Implement the layout and basic state management.

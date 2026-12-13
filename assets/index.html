@@ -211,9 +211,7 @@
     <div id="output">Write with Apple Pencil...</div>
 
     <div id="context-bar">
-      <span style="font-size: 12px; color: #666;">LLM Suggestion:</span>
-      <button class="context-btn primary">Accept</button>
-      <button class="context-btn">Ignore</button>
+      <!-- Content dynamically populated by handleResponse -->
     </div>
   </main>
 
@@ -223,6 +221,7 @@
     const output = document.getElementById('output');
     const notebookSelect = document.getElementById('notebook-select');
     const canvasList = document.getElementById('canvas-list');
+    const contextBar = document.getElementById('context-bar');
 
     // Initialize Application
     async function init() {
@@ -289,14 +288,44 @@
     }
 
     function selectCanvas(element) {
-      // Remove active class from all items
       document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
-      // Highlight selected
       element.classList.add('active');
 
       const canvasId = element.dataset.id;
       console.log("Canvas selected:", canvasId);
-      // Note: Actual loading of canvas content is handled in Task 3.2.2
+    }
+
+    // --- LLM Response Handling ---
+
+    function hideContextBar() {
+      contextBar.style.display = 'none';
+    }
+
+    function executeUIAction(payload) {
+      console.log("Executing UI Action:", payload);
+      alert("Action triggered with payload: " + payload);
+      hideContextBar();
+    }
+
+    function handleResponse(text) {
+      // Check if the response is a system-triggered UI Action
+      if (text.startsWith('UI_ACTION:')) {
+        const parts = text.split(':');
+        const label = parts[1] || "Action";
+        const payload = parts.slice(2).join(':');
+
+        contextBar.innerHTML = `
+          <span style="font-size: 12px; color: #666;">LLM Suggestion:</span>
+          <button class="context-btn primary" onclick="executeUIAction('${payload}')">${label}</button>
+          <button class="context-btn" onclick="hideContextBar()">Ignore</button>
+        `;
+        contextBar.style.display = 'flex';
+        output.textContent = 'The LLM has suggested a system action. Check the bar below.';
+      } else {
+        // Normal text response
+        hideContextBar();
+        output.textContent = text;
+      }
     }
 
     // --- Drawing Logic ---
@@ -326,10 +355,12 @@
 
     async function sendToGemma() {
       output.textContent = 'Transcribing...';
+      hideContextBar();
       const dataUrl = canvas.toDataURL('image/png');
       try {
         const res = await fetch('/transcribe', { method: 'POST', body: dataUrl });
-        output.textContent = await res.text();
+        const text = await res.text();
+        handleResponse(text);
       } catch (e) {
         output.textContent = 'Error connecting to backend.';
       }

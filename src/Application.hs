@@ -79,9 +79,8 @@ saveCanvasVersion cid img txt mapping = do
     return version
 
 -- | Assembles the full context for an LLM request.
--- Updated to accept the specific instruction mode.
 assembleLLMContext :: CanvasId -> [Text] -> GemmaInstruction -> AppM LLMRequest
-assembleLLMContext cid images instruction = do
+assembleLLMContext cid images instr = do
     mCanvas <- loadCanvas cid
     projectCtx <- case mCanvas of
         Nothing -> return ""
@@ -100,7 +99,7 @@ assembleLLMContext cid images instruction = do
         { llmImages         = images
         , llmProjectContext = projectCtx
         , llmPreviousText    = prevText
-        , llmInstruction    = instruction
+        , llmInstruction    = instr
         }
 
 -- | Orchestrates the "Submit" workflow.
@@ -110,11 +109,16 @@ submitCanvas req = do
     let img = srImage req
     let instr = srInstruction req
 
+    -- 1. Save current state as a version before processing
     _ <- saveCanvasVersion cid img "" Nothing
-    -- Pass the instruction from the request into the context assembler
+
+    -- 2. Assemble context (including previous version if it exists)
     llmReq <- assembleLLMContext cid [img] instr
+
+    -- 3. Call LLM
     transcription <- callGemma llmReq
 
+    -- 4. Create Inbox entry
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
     let entry = InboxEntry iid cid (TL.fromStrict transcription) Pending
@@ -140,7 +144,7 @@ transcribeImage base64Image = do
                 { llmImages = [base64Image]
                 , llmProjectContext = ""
                 , llmPreviousText = Nothing
-                , llmInstruction = Transcribe -- Default to transcription for this endpoint
+                , llmInstruction = Transcribe
                 }
     callGemma req
 
@@ -178,19 +182,20 @@ performGemmaHttpCall request = do
             ++ [ "Project Context:\n" <> llmProjectContext request | not (T.null (llmProjectContext request)) ]
             ++ [ toolInstructions ]
 
-        -- Refined prompt logic based on the explicit Instruction mode
-        userPromptText = case (llmInstruction request, length (llmImages request), llmPreviousText request) of
-            (Edit, n, Just prev) | n > 1 ->
+        userPromptText = case llmInstruction request of
+            Transcribe ->
+                "Decode the handwriting on this image and perform whatever prompt it requests."
+
+            Edit ->
                 "You are receiving a 'Before' image (your previous answer) and an 'After' image containing user edits. " <>
                 "Please analyze the cross-outs, margin notes, and additions in the 'After' image. " <>
                 "Reconcile these edits against the previous transcription and provide the updated final text." <>
-                "\n\nPrevious Transcription:\n" <> prev
-            (Instruct, _, _) ->
-                "The user has provided a handwritten instruction. Please interpret this as a command and perform the requested action or answer the question."
-            (_, n, _) | n > 1 ->
-                "You are receiving multiple images of a canvas. Please synthesize the content into a single transcription."
-            _ ->
-                "Decode the handwriting on this image and perform whatever prompt it requests."
+                "\n\nPrevious Transcription:\n" <> (maybe "" id (llmPreviousText request))
+
+            Instruct ->
+                "Treat the handwriting on this image as a direct instruction or command to the Scribe system. " <>
+                "Do not simply transcribe the text; instead, interpret the intent and execute the requested " <>
+                "action using your tools or by providing a specific system response."
 
         imageContents = map (\img -> object [ "type" .= ("image_url" :: Text), "image_url" .= object [ "url" .= img ] ])
                             (llmImages request)

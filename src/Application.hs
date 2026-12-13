@@ -20,7 +20,7 @@ module Application
 
 import Control.Monad.Extra (mapMaybeM)
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject)
+import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject, decodeStrict)
 import Data.Aeson.Types (parseMaybe, Parser)
 import Network.HTTP.Client (responseTimeoutMicro)
 import Network.HTTP.Simple
@@ -29,6 +29,7 @@ import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
 import Data.Time.Clock.POSIX (getPOSIXTime)
+import qualified Data.Text.Encoding as TE
 
 import App
 import Store
@@ -80,7 +81,6 @@ saveCanvasVersion cid img txt mapping = do
 -- | Assembles the full context for an LLM request.
 assembleLLMContext :: CanvasId -> [Text] -> AppM LLMRequest
 assembleLLMContext cid images = do
-    -- 1. Resolve Project Context
     mCanvas <- loadCanvas cid
     projectCtx <- case mCanvas of
         Nothing -> return ""
@@ -92,7 +92,6 @@ assembleLLMContext cid images = do
                     projects <- mapMaybeM loadProject (notebookProjectIds notebook)
                     return $ T.intercalate "\n" (map projectContext projects)
 
-    -- 2. Resolve Previous Transcription
     mLatestVersion <- loadLatestVersion cid
     let prevText = versionTranscription <$> mLatestVersion
 
@@ -114,7 +113,6 @@ submitCanvas req = do
 
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
-    -- Convert strict transcription to lazy text for InboxEntry
     let entry = InboxEntry iid cid (TL.fromStrict transcription) Pending
     saveInboxEntry entry
     return entry
@@ -143,9 +141,22 @@ transcribeImage base64Image = do
 
 -- | General-purpose LLM call supporting multi-image context and tool usage.
 callGemma :: LLMRequest -> AppM Text
-callGemma request = liftIO $ do
+callGemma request = do
+    -- Note: We move the HTTP call inside AppM to allow dispatching tool actions
+    -- that also live in AppM.
+    resText <- liftIO $ performGemmaHttpCall request
+
+    let response = parseGemmaResponse resText
+    case response of
+        TextResponse txt -> return txt
+        ToolResponse action -> do
+            dispatchResult <- dispatchToolAction action
+            return $ "🛠️ Tool Executed: " <> dispatchResult
+
+-- | Internal function to handle the raw HTTP communication.
+performGemmaHttpCall :: LLMRequest -> IO Text
+performGemmaHttpCall request = do
     let
-        -- 1. Build the System Prompt with Tool Definitions (Task 2.2.4)
         toolInstructions = T.unlines
             [ "You are an intelligent assistant integrated into Scribe, a cognitive workspace."
             , "You can perform system actions by responding with a JSON object. If you wish to use a tool, "
@@ -164,7 +175,6 @@ callGemma request = liftIO $ do
             ++ [ "Project Context:\n" <> llmProjectContext request | not (T.null (llmProjectContext request)) ]
             ++ [ toolInstructions ]
 
-        -- 2. Build the User Prompt based on the Iterative Loop (Task 2.2.4)
         userPromptText = case (length (llmImages request), llmPreviousText request) of
             (n, Just prev) | n > 1 ->
                 "You are receiving a 'Before' image (your previous answer) and an 'After' image containing user edits. " <>
@@ -209,7 +219,39 @@ callGemma request = liftIO $ do
         Nothing ->
             return $ TL.toStrict $ TLE.decodeUtf8 responseBody
 
--- Internal helper for parsing LLM response
+-- | Parses the LLM's raw output to see if it's a Tool call or plain text.
+parseGemmaResponse :: Text -> GemmaResponse
+parseGemmaResponse txt =
+    -- Try to decode the content as a ToolAction JSON object
+    case decodeStrict (TE.encodeUtf8 txt) of
+        Just action -> ToolResponse action
+        Nothing     -> TextResponse txt
+
+-- | Executes the side-effect associated with a ToolAction.
+dispatchToolAction :: ToolAction -> AppM Text
+dispatchToolAction action = case action of
+    CreateNotebook name -> do
+        let nb = Notebook (NotebookId name) name []
+        _ <- createNotebook nb
+        return $ "Created notebook: " <> name
+
+    ListNotebooks -> do
+        nbooks <- getNotebooks
+        let names = T.intercalate ", " (map notebookName nbooks)
+        return $ "Available notebooks: " <> (if T.null names then "None" else names)
+
+    ListCanvases nid -> do
+        cvs <- getCanvases nid
+        let names = T.intercalate ", " (map canvasName cvs)
+        return $ "Canvases in notebook " <> (let NotebookId i = nid in i) <> ": " <>
+                 (if T.null names then "None" else names)
+
+    CreateUIAction label payload -> do
+        -- The backend can't "render" UI, but it can return a structured
+        -- JSON response that the frontend recognizes as a UI command.
+        return $ "UI_ACTION:" <> label <> ":" <> T.pack (show payload)
+
+-- Internal helper for parsing LLM response envelope
 extractResponse :: Value -> Parser Text
 extractResponse = withObject "root" $ \obj -> do
     choices <- obj .: "choices"

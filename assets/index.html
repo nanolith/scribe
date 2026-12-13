@@ -110,6 +110,10 @@
       text-overflow: ellipsis;
     }
 
+    .canvas-item:hover {
+      background: #e5e5ea;
+    }
+
     .canvas-item.active {
       background: #d1d1d6;
       font-weight: 600;
@@ -175,7 +179,7 @@
     }
   </style>
 </head>
-<body>
+<body onload="init()">
 
   <aside id="sidebar">
     <div class="sidebar-section">
@@ -197,7 +201,7 @@
         <button id="add-canvas-btn" title="New Page">+</button>
       </div>
       <ul id="canvas-list">
-        <li class="canvas-item active">Untitled Page</li>
+        <!-- Dynamically populated -->
       </ul>
     </div>
   </aside>
@@ -217,6 +221,18 @@
     const canvas = document.getElementById('pad');
     const ctx = canvas.getContext('2d');
     const output = document.getElementById('output');
+    const notebookSelect = document.getElementById('notebook-select');
+    const canvasList = document.getElementById('canvas-list');
+
+    // Initialize Application
+    async function init() {
+      resizeCanvas();
+      await loadNotebooks();
+
+      // Event Listeners
+      window.addEventListener('resize', resizeCanvas);
+      notebookSelect.addEventListener('change', handleNotebookChange);
+    }
 
     function resizeCanvas() {
       canvas.width = canvas.offsetWidth * 2;
@@ -226,9 +242,64 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
+    async function loadNotebooks() {
+      try {
+        const res = await fetch('/notebooks');
+        const notebooks = await res.json();
 
+        notebookSelect.innerHTML = '<option value="">Select a notebook...</option>';
+        notebooks.forEach(nb => {
+          const opt = document.createElement('option');
+          opt.value = nb.notebookId;
+          opt.textContent = nb.notebookName;
+          notebookSelect.appendChild(opt);
+        });
+      } catch (e) {
+        console.error("Failed to load notebooks", e);
+        notebookSelect.innerHTML = '<option>Error loading notebooks</option>';
+      }
+    }
+
+    async function handleNotebookChange(e) {
+      const notebookId = e.target.value;
+      if (!notebookId) {
+        canvasList.innerHTML = '';
+        return;
+      }
+      await loadCanvases(notebookId);
+    }
+
+    async function loadCanvases(nid) {
+      try {
+        const res = await fetch(`/notebooks/${nid}/canvases`);
+        const canvases = await res.json();
+
+        canvasList.innerHTML = '';
+        canvases.forEach(cv => {
+          const li = document.createElement('li');
+          li.className = 'canvas-item';
+          li.textContent = cv.canvasName;
+          li.dataset.id = cv.canvasId;
+          li.onclick = () => selectCanvas(li);
+          canvasList.appendChild(li);
+        });
+      } catch (e) {
+        console.error("Failed to load canvases", e);
+      }
+    }
+
+    function selectCanvas(element) {
+      // Remove active class from all items
+      document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
+      // Highlight selected
+      element.classList.add('active');
+
+      const canvasId = element.dataset.id;
+      console.log("Canvas selected:", canvasId);
+      // Note: Actual loading of canvas content is handled in Task 3.2.2
+    }
+
+    // --- Drawing Logic ---
     let drawing = false, timer = null;
 
     canvas.addEventListener('pointerdown', e => {

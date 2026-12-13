@@ -66,18 +66,28 @@ Each subtask requires implementing the Scotty route in `Main.hs` and wiring it t
     *   Implement a dispatcher that executes the requested action (e.g., calling `createNotebook` in the store) before returning the final text to the user.
 
 ## Phase 3: Frontend Shell & Mode-Driven UI
-**Goal:** Implement the layout and basic state management.
+**Goal:** Implement the layout, navigation, and explicit submission state management.
 
-1.  **Layout Implementation:**
-    - Create the slim left-hand menu (Inbox + Notebook Dropdown).
-    - Implement the **Canvas Navigator** (nested list under the notebook selector).
-    - Implement the bottom Context Bar (hidden by default).
-2.  **Canvas Controls:**
-    - Implement the `[+] New Page` button in the Navigator $\rightarrow$ `POST /notebooks/:id/canvases`.
-    - Implement the "Submit" button $\rightarrow$ `POST /canvas/:id/version` (Save current) $\rightarrow$ `POST /canvas/submit` (Process).
-    - Add logic to switch active canvases by calling `GET /canvas/:id/version` and updating the drawing surface.
-3.  **Command Recognition:**
-    - Implement logic to handle LLM responses that are identified as "Commands" (e.g., if the LLM returns a JSON payload indicating a notebook or canvas should be created).
+### 3.1 Layout Implementation
+*   **3.1.1 Sidebar Skeleton:** Implement the CSS/HTML layout for the slim left-hand menu, including placeholders for the Inbox icon, Notebook dropdown, and the Canvas Navigator area.
+*   **3.1.2 Notebook & Canvas Browser:** Implement the dynamic loading logic. When a notebook is selected from the dropdown, call `GET /notebooks/:id/canvases` and populate the Canvas Navigator list.
+*   **3.1.3 Context Bar UI:** Create the bottom horizontal bar. Implement the logic to show/hide the bar based on whether the current LLM response contains a `UI_ACTION`.
+
+### 3.2 Canvas Controls
+*   **3.2.1 Page Creation:** Implement the `[+]` button in the Navigator. On click, prompt for a page name, call `POST /notebooks/:id/canvases`, and refresh the Navigator list.
+*   **3.2.2 Canvas Switching & Loading:** Implement the click handler for items in the Navigator. On selection:
+    1. Call `GET /canvas/:id/version`.
+    2. Clear the current active drawing layer.
+    3. Set the retrieved image as the canvas background (Layer 0).
+    4. Update the `output` pane with the retrieved transcription.
+*   **3.2.3 Manual Submission Workflow:** Replace the "auto-transcribe" timer with a "Submit" button. On click:
+    1. Call `POST /canvas/:id/version` to persist the current image.
+    2. Call `POST /canvas/submit` to trigger the LLM processing.
+    3. Display a "Processing..." indicator in the UI.
+
+### 3.3 Command Recognition
+*   **3.3.1 Response Dispatcher:** Implement a frontend handler that inspects LLM responses. If the response is identified as a system command (e.g., "I have created a new notebook"), the frontend should trigger a state refresh.
+*   **3.3.2 Automatic State Sync:** Implement a `refreshUI()` function that re-fetches the notebook and canvas lists from the API to ensure the sidebar reflects changes made by the LLM via tool calls.
 
 ## Phase 4: LLM Tooling & Context Bar
 **Goal:** Enable the LLM to interact with the UI and the data store.

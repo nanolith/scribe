@@ -154,21 +154,14 @@
       font-size: 13px;
     }
 
-    /* --- Control Toolbar --- */
+    /* --- Control Toolbar (Now in Sidebar) --- */
     #toolbar {
-      position: absolute;
-      top: 20px;
-      right: 20px;
-      background: rgba(255, 255, 255, 0.9);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border-color);
-      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-      border-radius: 12px;
-      padding: 12px;
+      background: white;
+      border-top: 1px solid var(--border-color);
+      padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      z-index: 100;
+      gap: 12px;
       font-size: 13px;
     }
 
@@ -190,9 +183,10 @@
       color: white;
       border: none;
       border-radius: 6px;
-      padding: 8px;
+      padding: 10px;
       cursor: pointer;
       font-weight: 600;
+      width: 100%;
     }
 
     #submit-btn:disabled {
@@ -259,12 +253,8 @@
       </div>
       <ul id="canvas-list"></ul>
     </div>
-  </aside>
 
-  <main id="workspace">
-    <canvas id="pad"></canvas>
-    <div id="output">Write with Apple Pencil...</div>
-
+    <!-- Toolbar moved from #workspace to the bottom of #sidebar -->
     <div id="toolbar">
       <div class="toolbar-group">
         <span class="section-label" style="margin-bottom: 4px;">Instruction Mode</span>
@@ -274,11 +264,17 @@
       </div>
       <button id="submit-btn">Submit to Gemma</button>
     </div>
+  </aside>
+
+  <main id="workspace">
+    <canvas id="pad"></canvas>
+    <div id="output">Write with Apple Pencil...</div>
 
     <div id="context-bar"></div>
   </main>
 
   <script>
+    /* JavaScript remains unchanged as IDs are preserved */
     const canvas = document.getElementById('pad');
     const ctx = canvas.getContext('2d');
     const output = document.getElementById('output');
@@ -475,9 +471,6 @@
 
         if (!res.ok) throw new Error("Server responded with error");
 
-        // In a real system, we would poll the Inbox.
-        // For the prototype, we'll simulate a wait or assume the result is available.
-        // Since submitCanvas returns the InboxEntry, we can use the transcription.
         const entry = await res.json();
         handleResponse(entry.inboxTranscription);
       } catch (e) {

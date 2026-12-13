@@ -80,10 +80,21 @@ Each subtask requires implementing the Scotty route in `Main.hs` and wiring it t
     2. Clear the current active drawing layer.
     3. Set the retrieved image as the canvas background (Layer 0).
     4. Update the `output` pane with the retrieved transcription.
-*   **3.2.3 Manual Submission Workflow:** Replace the "auto-transcribe" timer with a "Submit" button. On click:
-    1. Call `POST /canvas/:id/version` to persist the current image.
-    2. Call `POST /canvas/submit` to trigger the LLM processing.
-    3. Display a "Processing..." indicator in the UI.
+*   **3.2.3 Manual Submission & Instruction Selection:** Replace the "auto-transcribe" timer with an explicit submission interface:
+    1. **Submit Button:** A prominent button to trigger processing.
+    2. **Instruction Mode (Radio Buttons):** Implement a selection group to define how Gemma processes the input:
+        *   **Transcribe:** The handwriting should be transcribed as per current standard prompting.
+        *   **Edit:** Use the "Before" (background) and "After" (current) images to infer edits. Prompt Gemma specifically to:
+            *   Delete text that is crossed out.
+            *   Insert text where a handwritten note has an arrow pointing to a location.
+            *   Append text found at the end of a paragraph.
+        *   **Instruct:** Interpret the handwritten text as a direct instruction to Gemma (e.g., a request to trigger a tool call or system change).
+    3. **Payload Update:** Update the `POST /canvas/submit` call to include the selected instruction mode.
+*   **3.2.4 Domain Expansion for Instructions:** Update `Domain.hs` to include a `GemmaInstruction` sum type (`Transcribe | Edit | Instruct`) and update the `SubmitRequest` record to include this field.
+*   **3.2.5 Backend Prompt Orchestration:** Update the controller and `Application.hs` to modify the LLM prompt based on the selected mode:
+    *   **Edit Mode:** Inject the specific "diffing" instructions regarding cross-outs and arrows, and ensure both the previous version image and the current image are passed to the model.
+    *   **Instruct Mode:** Adjust the system prompt to prioritize interpreting the text as a command/tool-call over literal transcription.
+*   **3.2.6 Frontend Mode Integration:** Wire the radio button state to the submission handler, ensuring the correct mode is passed to the API on every "Submit" click.
 
 ### 3.3 Command Recognition
 *   **3.3.1 Response Dispatcher:** Implement a frontend handler that inspects LLM responses. If the response is identified as a system command (e.g., "I have created a new notebook"), the frontend should trigger a state refresh.

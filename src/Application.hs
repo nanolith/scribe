@@ -17,6 +17,7 @@ module Application
     , updateInboxStatus
     ) where
 
+import Control.Monad.Extra (mapMaybeM)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject)
 import Data.Aeson.Types (parseMaybe, Parser)
@@ -26,7 +27,6 @@ import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
 import Data.Time.Clock.POSIX (getPOSIXTime)
-import Data.Maybe (mapMaybe)
 
 import App
 import Store
@@ -102,12 +102,6 @@ assembleLLMContext cid images = do
         , llmProjectContext = projectCtx
         , llmPreviousText    = prevText
         }
-
--- | Helper for mapping monadic actions
-mapMaybeM :: Monad m => (a -> m (Maybe b)) -> [a] -> m [b]
-mapMaybeM f xs = do
-    res <- mapM f xs
-    return $ mapMaybe id res
 
 -- | Orchestrates the "Submit" workflow:
 -- 1. Save current image as a version (with empty transcription).

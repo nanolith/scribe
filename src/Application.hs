@@ -106,6 +106,7 @@ assembleLLMContext cid images instr = do
 submitCanvas :: SubmitRequest -> AppM InboxEntry
 submitCanvas req = do
     let cid = srCanvasId req
+    let beforeImg = srBeforeImage req
     let img = srImage req
     let instr = srInstruction req
 
@@ -113,7 +114,11 @@ submitCanvas req = do
     _ <- saveCanvasVersion cid img "" Nothing
 
     -- 2. Assemble context (including previous version if it exists)
-    llmReq <- assembleLLMContext cid [img] instr
+    let images = case (instr, beforeImg) of
+                   (Edit, Just b) -> [b, img]
+                   _              -> [img]
+
+    llmReq <- assembleLLMContext cid images instr
 
     -- 3. Call LLM
     transcription <- callGemma llmReq

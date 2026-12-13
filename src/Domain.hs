@@ -108,8 +108,9 @@ instance FromJSON GemmaInstruction
 
 -- | Request object for submitting a canvas for processing.
 data SubmitRequest = SubmitRequest
-  { srCanvasId :: CanvasId
-  , srImage    :: Text
+  { srCanvasId    :: CanvasId
+  , srBeforeImage :: Maybe Text
+  , srImage       :: Text
   , srInstruction :: GemmaInstruction
   } deriving (Show, Eq, Generic)
 

@@ -287,6 +287,7 @@
 
     let currentNotebookId = null;
     let currentCanvasId = null;
+    let currentMode = 'Transcribe';
 
     async function init() {
       resizeCanvas();
@@ -296,6 +297,14 @@
       addCanvasBtn.addEventListener('click', handleAddCanvas);
       addNotebookBtn.addEventListener('click', handleAddNotebook);
       submitBtn.addEventListener('click', handleSubmit);
+
+      // Add this block to track mode changes explicitly
+      document.querySelectorAll('input[name="mode"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          currentMode = e.target.value;
+          console.log("Mode changed to:", currentMode);
+        });
+      });
     }
 
     function resizeCanvas() {
@@ -452,7 +461,7 @@
         return;
       }
 
-      const mode = document.querySelector('input[name="mode"]:checked').value;
+      const mode = currentMode;
       const dataUrl = canvas.toDataURL('image/png');
 
       if (mode === 'Save') {

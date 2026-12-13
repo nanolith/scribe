@@ -6,7 +6,7 @@ module Domain where
 import GHC.Generics (Generic)
 import Data.Text (Text)
 import qualified Data.Text.Lazy as TL
-import Data.Aeson (ToJSON, FromJSON)
+import Data.Aeson (ToJSON, FromJSON, Value)
 
 -- | Unique Identifiers for domain entities
 newtype ProjectId  =
@@ -115,3 +115,40 @@ data InboxEntry = InboxEntry
 
 instance ToJSON InboxEntry
 instance FromJSON InboxEntry
+
+--------------------------------------------------------------------------------
+-- LLM Domain Expansion (Task 2.2.1)
+--------------------------------------------------------------------------------
+
+-- | Internal request structure for LLM orchestration.
+-- Supports multiple images (e.g., Before/After for iterative loop)
+-- and carries the domain-specific project context.
+data LLMRequest = LLMRequest
+  { llmImages         :: [Text]
+  , llmProjectContext :: Text
+  , llmPreviousText    :: Maybe Text
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON LLMRequest
+instance FromJSON LLMRequest
+
+-- | Actions the LLM can request the system to perform.
+data ToolAction
+  = CreateNotebook { tnName :: Text }
+  | CreateUIAction  { taLabel :: Text, taPayload :: Value }
+  | ListNotebooks
+  | ListCanvases    { lcNotebookId :: NotebookId }
+  deriving (Show, Eq, Generic)
+
+instance ToJSON ToolAction
+instance FromJSON ToolAction
+
+-- | The structured response from the LLM, which can either be
+-- plain text or a system command (ToolCall).
+data GemmaResponse
+  = TextResponse Text
+  | ToolResponse ToolAction
+  deriving (Show, Eq, Generic)
+
+instance ToJSON GemmaResponse
+instance FromJSON GemmaResponse

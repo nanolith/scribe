@@ -144,51 +144,6 @@
       font-size: 13px;
     }
 
-    /* --- NEW: Floating Response Overlay --- */
-    #response-overlay {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 80%;
-      max-width: 600px;
-      max-height: 70vh;
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border-color);
-      box-shadow: 0 20px 40px rgba(0,0,0,0.2);
-      border-radius: 24px;
-      padding: 30px;
-      z-index: 1000;
-      display: none; /* Hidden by default */
-      flex-direction: column;
-      animation: fadeIn 0.3s ease-out;
-      overflow-y: auto;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translate(-50%, -45%); }
-      to { opacity: 1; transform: translate(-50%, -50%); }
-    }
-
-    .overlay-content {
-      font-size: 18px;
-      line-height: 1.6;
-      margin-bottom: 20px;
-      white-space: pre-wrap;
-    }
-
-    .overlay-close {
-      align-self: flex-end;
-      background: var(--accent-color);
-      color: white;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 12px;
-      cursor: pointer;
-      font-weight: 500;
-    }
-
     /* --- Context Bar --- */
     #context-bar {
       position: absolute;
@@ -252,12 +207,6 @@
     <canvas id="pad"></canvas>
     <div id="output">Write with Apple Pencil...</div>
 
-    <!-- New Overlay for Gemma's Response -->
-    <div id="response-overlay">
-      <div class="overlay-content" id="overlay-text"></div>
-      <button class="overlay-close" onclick="closeResponse()">Dismiss</button>
-    </div>
-
     <div id="context-bar"></div>
   </main>
 
@@ -265,8 +214,6 @@
     const canvas = document.getElementById('pad');
     const ctx = canvas.getContext('2d');
     const output = document.getElementById('output');
-    const responseOverlay = document.getElementById('response-overlay');
-    const overlayText = document.getElementById('overlay-text');
     const notebookSelect = document.getElementById('notebook-select');
     const canvasList = document.getElementById('canvas-list');
     const contextBar = document.getElementById('context-bar');
@@ -279,11 +226,22 @@
     }
 
     function resizeCanvas() {
+      // Save current content to a temporary buffer
+      const tempCanvas = document.createElement('canvas');
+      const tempCtx = tempCanvas.getContext('2d');
+      tempCanvas.width = canvas.width;
+      tempCanvas.height = canvas.height;
+      tempCtx.drawImage(canvas, 0, 0);
+
       canvas.width = canvas.offsetWidth * 2;
       canvas.height = canvas.offsetHeight * 2;
       ctx.scale(2, 2);
+
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Restore content (simplified for prototype)
+      ctx.drawImage(tempCanvas, 0, 0, canvas.offsetWidth, canvas.offsetHeight);
     }
 
     async function loadNotebooks() {
@@ -329,10 +287,6 @@
       element.classList.add('active');
     }
 
-    function closeResponse() {
-      responseOverlay.style.display = 'none';
-    }
-
     function hideContextBar() {
       contextBar.style.display = 'none';
     }
@@ -340,11 +294,38 @@
     function executeUIAction(payload) {
       alert("Action triggered: " + payload);
       hideContextBar();
-      closeResponse();
+    }
+
+    /**
+     * Helper to render wrapped text onto the canvas
+     */
+    function drawWrappedText(text, x, y, maxWidth, lineHeight) {
+      const words = text.split(' ');
+      let line = '';
+      let currentY = y;
+
+      ctx.font = '18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillStyle = '#1d1d1f';
+      ctx.textBaseline = 'top';
+
+      for (let n = 0; n < words.length; n++) {
+        let testLine = line + words[n] + ' ';
+        let metrics = ctx.measureText(testLine);
+        let testWidth = metrics.width;
+
+        if (testWidth > maxWidth && n > 0) {
+          ctx.fillText(line, x, currentY);
+          line = words[n] + ' ';
+          currentY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      ctx.fillText(line, x, currentY);
     }
 
     function handleResponse(text) {
-      // 1. Always update the right-hand log (for historical reference)
+      // 1. Update the right-hand log
       output.textContent = text;
 
       if (text.startsWith('UI_ACTION:')) {
@@ -359,14 +340,14 @@
         `;
         contextBar.style.display = 'flex';
 
-        overlayText.textContent = "Gemma has suggested a system action. See the bar at the bottom.";
+        // Render a small notification on canvas
+        drawWrappedText("Gemma suggested an action. Check the bottom bar.", 20, 20, canvas.offsetWidth - 40, 24);
       } else {
         hideContextBar();
-        overlayText.textContent = text;
+        // Render the full response directly onto the canvas surface
+        // We place it at the top-left with a slight margin
+        drawWrappedText(text, 20, 20, canvas.offsetWidth - 40, 24);
       }
-
-      // 2. TRIGGER THE VISUAL CHANGE: Show the floating overlay
-      responseOverlay.style.display = 'flex';
     }
 
     let drawing = false, timer = null;
@@ -377,7 +358,7 @@
     }
 
     canvas.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'pen') return; // RESTORED PEN REJECTION
+      if (e.pointerType !== 'pen') return;
       clearTimeout(timer);
       drawing = true;
       const coords = getCoordinates(e);
@@ -390,6 +371,7 @@
       const coords = getCoordinates(e);
       ctx.lineWidth = Math.max(1.5, e.pressure * 4);
       ctx.lineCap = 'round';
+      ctx.strokeStyle = '#000'; // Ensure ink is black
       ctx.lineTo(coords.x, coords.y);
       ctx.stroke();
     });
@@ -397,13 +379,10 @@
     canvas.addEventListener('pointerup', e => {
       if (e.pointerType !== 'pen') return;
       drawing = false;
-      // Debounce send to prevent spamming during writing
       timer = setTimeout(sendToGemma, 1500);
     });
 
     async function sendToGemma() {
-      // We no longer show a loading spinner here to avoid flickering
-      // every time the pen is lifted.
       const dataUrl = canvas.toDataURL('image/png');
       try {
         const res = await fetch('/transcribe', { method: 'POST', body: dataUrl });

@@ -78,7 +78,12 @@ data CreateCanvasRequest = CreateCanvasRequest
   } deriving (Show, Eq, Generic)
 
 instance ToJSON CreateCanvasRequest
-instance FromJSON CreateCanvasRequest
+
+instance FromJSON CreateCanvasRequest where
+    parseJSON = withObject "CreateCanvasRequest" $ \obj -> do
+        cid  <- obj .: "canvasId"
+        name <- obj .: "canvasName"
+        return $ CreateCanvasRequest cid name
 
 -- | Request object for creating a new version.
 data VersionRequest = VersionRequest

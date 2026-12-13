@@ -236,6 +236,7 @@
     const addNotebookBtn = document.getElementById('add-notebook-btn');
 
     let currentNotebookId = null;
+    let currentCanvasId = null;
 
     async function init() {
       resizeCanvas();
@@ -268,7 +269,6 @@
         const res = await fetch('/notebooks');
         const notebooks = await res.json();
 
-        // Store current selection to restore it after refresh
         const previousValue = notebookSelect.value;
 
         notebookSelect.innerHTML = '<option value="">Select a notebook...</option>';
@@ -298,7 +298,7 @@
           body: JSON.stringify({
             notebookId: "nb_" + Date.now(),
             notebookName: name,
-            notebookProjectIds: [] // Defaults to no project for now
+            notebookProjectIds: []
           })
         });
 
@@ -365,9 +365,41 @@
       }
     }
 
-    function selectCanvas(element) {
+    async function selectCanvas(element) {
+      // Update visual state
       document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
+
+      currentCanvasId = element.dataset.id;
+
+      try {
+        // 1. Fetch latest version (image + transcription)
+        const res = await fetch(`/canvas/${currentCanvasId}/version`);
+        const version = await res.json();
+
+        if (version) {
+          // 2. Update transcription output
+          output.textContent = version.versionTranscription;
+
+          // 3. Set retrieved image as background (Layer 0)
+          const img = new Image();
+          img.onload = () => {
+            // Clear existing drawings and draw version image
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          };
+          img.src = version.versionImage;
+        } else {
+          // New blank canvas
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          output.textContent = 'New canvas. Start writing...';
+        }
+      } catch (e) {
+        console.error(e);
+        output.textContent = 'Error loading canvas version.';
+      }
     }
 
     function hideContextBar() {

@@ -1,12 +1,13 @@
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 module Domain where
 
 import GHC.Generics (Generic)
 import Data.Text (Text)
 import qualified Data.Text.Lazy as TL
-import Data.Aeson (ToJSON, FromJSON, Value)
+import Data.Aeson (ToJSON, FromJSON, Value, (.:), withObject, parseJSON)
 
 -- | Unique Identifiers for domain entities
 newtype ProjectId  =
@@ -121,8 +122,6 @@ instance FromJSON InboxEntry
 --------------------------------------------------------------------------------
 
 -- | Internal request structure for LLM orchestration.
--- Supports multiple images (e.g., Before/After for iterative loop)
--- and carries the domain-specific project context.
 data LLMRequest = LLMRequest
   { llmImages         :: [Text]
   , llmProjectContext :: Text
@@ -141,10 +140,29 @@ data ToolAction
   deriving (Show, Eq, Generic)
 
 instance ToJSON ToolAction
-instance FromJSON ToolAction
 
--- | The structured response from the LLM, which can either be
--- plain text or a system command (ToolCall).
+-- Custom FromJSON to match the Prompt Schema: {"action": "...", "params": {...}}
+instance FromJSON ToolAction where
+    parseJSON = withObject "ToolAction" $ \obj -> do
+        action <- obj .: "action"
+        case (action :: Text) of
+            "create_notebook" -> do
+                params <- obj .: "params"
+                name <- params .: "name"
+                return $ CreateNotebook name
+            "create_ui_action" -> do
+                params <- obj .: "params"
+                label <- params .: "label"
+                payload <- params .: "payload"
+                return $ CreateUIAction label payload
+            "list_notebooks" -> return ListNotebooks
+            "list_canvases" -> do
+                params <- obj .: "params"
+                nid <- params .: "notebookId"
+                return $ ListCanvases nid
+            _ -> fail $ "Unknown tool action: " ++ show action
+
+-- | The structured response from the LLM.
 data GemmaResponse
   = TextResponse Text
   | ToolResponse ToolAction

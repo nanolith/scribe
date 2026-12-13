@@ -71,6 +71,15 @@ data CanvasVersion = CanvasVersion
 instance ToJSON CanvasVersion
 instance FromJSON CanvasVersion
 
+-- | Request object for creating a new canvas.
+data CreateCanvasRequest = CreateCanvasRequest
+  { ccrId   :: CanvasId
+  , ccrName :: Text
+  } deriving (Show, Eq, Generic)
+
+instance ToJSON CreateCanvasRequest
+instance FromJSON CreateCanvasRequest
+
 -- | Request object for creating a new version.
 data VersionRequest = VersionRequest
   { vrImage         :: Text

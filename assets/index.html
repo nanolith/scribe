@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta
     name="viewport"
-    content="width=device-width, initial-scale=1.0, user-scalable=no">
+    content="width=device-width, initial-scale=1, user-scalable=no">
   <style>
     :root {
       --sidebar-width: 260px;
@@ -58,6 +58,14 @@
       font-weight: 600;
     }
 
+    /* Flex container for the notebook header to align Label and Button */
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
     #notebook-select {
       width: 100%;
       padding: 8px;
@@ -80,7 +88,8 @@
       margin-bottom: 12px;
     }
 
-    #add-canvas-btn {
+    /* Shared style for action buttons (+) */
+    .action-btn {
       background: var(--accent-color);
       color: white;
       border: none;
@@ -90,6 +99,9 @@
       cursor: pointer;
       font-size: 18px;
       line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     #canvas-list {
@@ -188,7 +200,10 @@
     </div>
 
     <div class="sidebar-section">
-      <span class="section-label">Notebook</span>
+      <div class="section-header">
+        <span class="section-label">Notebook</span>
+        <button id="add-notebook-btn" class="action-btn" title="New Notebook">+</button>
+      </div>
       <select id="notebook-select">
         <option>Loading notebooks...</option>
       </select>
@@ -197,7 +212,7 @@
     <div id="canvas-navigator">
       <div id="navigator-header">
         <span class="section-label">Canvases</span>
-        <button id="add-canvas-btn" title="New Page">+</button>
+        <button id="add-canvas-btn" class="action-btn" title="New Page">+</button>
       </div>
       <ul id="canvas-list"></ul>
     </div>
@@ -218,6 +233,7 @@
     const canvasList = document.getElementById('canvas-list');
     const contextBar = document.getElementById('context-bar');
     const addCanvasBtn = document.getElementById('add-canvas-btn');
+    const addNotebookBtn = document.getElementById('add-notebook-btn');
 
     let currentNotebookId = null;
 
@@ -227,6 +243,7 @@
       window.addEventListener('resize', resizeCanvas);
       notebookSelect.addEventListener('change', handleNotebookChange);
       addCanvasBtn.addEventListener('click', handleAddCanvas);
+      addNotebookBtn.addEventListener('click', handleAddNotebook);
     }
 
     function resizeCanvas() {
@@ -250,6 +267,10 @@
       try {
         const res = await fetch('/notebooks');
         const notebooks = await res.json();
+
+        // Store current selection to restore it after refresh
+        const previousValue = notebookSelect.value;
+
         notebookSelect.innerHTML = '<option value="">Select a notebook...</option>';
         notebooks.forEach(nb => {
           const opt = document.createElement('option');
@@ -257,8 +278,38 @@
           opt.textContent = nb.notebookName;
           notebookSelect.appendChild(opt);
         });
+
+        if (previousValue) {
+          notebookSelect.value = previousValue;
+        }
       } catch (e) {
         notebookSelect.innerHTML = '<option>Error loading notebooks</option>';
+      }
+    }
+
+    async function handleAddNotebook() {
+      const name = prompt("Enter name for the new notebook:");
+      if (!name) return;
+
+      try {
+        const res = await fetch('/notebooks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            notebookId: "nb_" + Date.now(),
+            notebookName: name,
+            notebookProjectIds: [] // Defaults to no project for now
+          })
+        });
+
+        if (res.ok) {
+          await loadNotebooks();
+        } else {
+          alert("Error creating notebook.");
+        }
+      } catch (e) {
+        console.error(e);
+        alert("Error connecting to backend.");
       }
     }
 
@@ -298,7 +349,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            canvasId: "cv_" + Date.now(), // Simple client-side ID generation
+            canvasId: "cv_" + Date.now(),
             canvasName: name
           })
         });

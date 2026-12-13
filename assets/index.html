@@ -261,6 +261,7 @@
         <label class="radio-option"><input type="radio" name="mode" value="Transcribe" checked> Transcribe</label>
         <label class="radio-option"><input type="radio" name="mode" value="Edit"> Edit (Before/After)</label>
         <label class="radio-option"><input type="radio" name="mode" value="Instruct"> Instruct</label>
+        <label class="radio-option"><input type="radio" name="mode" value="Save"> Save Version</label>
       </div>
       <button id="submit-btn">Submit to Gemma</button>
     </div>
@@ -274,7 +275,6 @@
   </main>
 
   <script>
-    /* JavaScript remains unchanged as IDs are preserved */
     const canvas = document.getElementById('pad');
     const ctx = canvas.getContext('2d');
     const output = document.getElementById('output');
@@ -454,6 +454,32 @@
 
       const mode = document.querySelector('input[name="mode"]:checked').value;
       const dataUrl = canvas.toDataURL('image/png');
+
+      if (mode === 'Save') {
+        submitBtn.disabled = true;
+        output.textContent = 'Saving version...';
+        try {
+          const res = await fetch(`/canvas/${currentCanvasId}/version`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              vrImage: dataUrl,
+              vrTranscription: output.textContent,
+              vrMapping: null
+            })
+          });
+
+          if (!res.ok) throw new Error("Server responded with error");
+
+          output.textContent = 'Version saved successfully!';
+        } catch (e) {
+          console.error(e);
+          output.textContent = 'Error saving version to backend.';
+        } finally {
+          submitBtn.disabled = false;
+        }
+        return;
+      }
 
       submitBtn.disabled = true;
       output.textContent = 'Processing with Gemma...';

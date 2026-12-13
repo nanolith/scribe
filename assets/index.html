@@ -67,7 +67,6 @@
       font-size: 14px;
     }
 
-    /* --- Canvas Navigator --- */
     #canvas-navigator {
       flex: 1;
       overflow-y: auto;
@@ -145,6 +144,51 @@
       font-size: 13px;
     }
 
+    /* --- NEW: Floating Response Overlay --- */
+    #response-overlay {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 80%;
+      max-width: 600px;
+      max-height: 70vh;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+      border-radius: 24px;
+      padding: 30px;
+      z-index: 1000;
+      display: none; /* Hidden by default */
+      flex-direction: column;
+      animation: fadeIn 0.3s ease-out;
+      overflow-y: auto;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translate(-50%, -45%); }
+      to { opacity: 1; transform: translate(-50%, -50%); }
+    }
+
+    .overlay-content {
+      font-size: 18px;
+      line-height: 1.6;
+      margin-bottom: 20px;
+      white-space: pre-wrap;
+    }
+
+    .overlay-close {
+      align-self: flex-end;
+      background: var(--accent-color);
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 12px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
     /* --- Context Bar --- */
     #context-bar {
       position: absolute;
@@ -157,7 +201,7 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.1);
       border-radius: 20px;
       padding: 8px 16px;
-      display: none; /* Hidden by default */
+      display: none;
       align-items: center;
       gap: 12px;
       z-index: 100;
@@ -200,9 +244,7 @@
         <span class="section-label">Canvases</span>
         <button id="add-canvas-btn" title="New Page">+</button>
       </div>
-      <ul id="canvas-list">
-        <!-- Dynamically populated -->
-      </ul>
+      <ul id="canvas-list"></ul>
     </div>
   </aside>
 
@@ -210,25 +252,28 @@
     <canvas id="pad"></canvas>
     <div id="output">Write with Apple Pencil...</div>
 
-    <div id="context-bar">
-      <!-- Content dynamically populated by handleResponse -->
+    <!-- New Overlay for Gemma's Response -->
+    <div id="response-overlay">
+      <div class="overlay-content" id="overlay-text"></div>
+      <button class="overlay-close" onclick="closeResponse()">Dismiss</button>
     </div>
+
+    <div id="context-bar"></div>
   </main>
 
   <script>
     const canvas = document.getElementById('pad');
     const ctx = canvas.getContext('2d');
     const output = document.getElementById('output');
+    const responseOverlay = document.getElementById('response-overlay');
+    const overlayText = document.getElementById('overlay-text');
     const notebookSelect = document.getElementById('notebook-select');
     const canvasList = document.getElementById('canvas-list');
     const contextBar = document.getElementById('context-bar');
 
-    // Initialize Application
     async function init() {
       resizeCanvas();
       await loadNotebooks();
-
-      // Event Listeners
       window.addEventListener('resize', resizeCanvas);
       notebookSelect.addEventListener('change', handleNotebookChange);
     }
@@ -245,7 +290,6 @@
       try {
         const res = await fetch('/notebooks');
         const notebooks = await res.json();
-
         notebookSelect.innerHTML = '<option value="">Select a notebook...</option>';
         notebooks.forEach(nb => {
           const opt = document.createElement('option');
@@ -254,17 +298,13 @@
           notebookSelect.appendChild(opt);
         });
       } catch (e) {
-        console.error("Failed to load notebooks", e);
         notebookSelect.innerHTML = '<option>Error loading notebooks</option>';
       }
     }
 
     async function handleNotebookChange(e) {
       const notebookId = e.target.value;
-      if (!notebookId) {
-        canvasList.innerHTML = '';
-        return;
-      }
+      if (!notebookId) { canvasList.innerHTML = ''; return; }
       await loadCanvases(notebookId);
     }
 
@@ -272,7 +312,6 @@
       try {
         const res = await fetch(`/notebooks/${nid}/canvases`);
         const canvases = await res.json();
-
         canvasList.innerHTML = '';
         canvases.forEach(cv => {
           const li = document.createElement('li');
@@ -282,32 +321,32 @@
           li.onclick = () => selectCanvas(li);
           canvasList.appendChild(li);
         });
-      } catch (e) {
-        console.error("Failed to load canvases", e);
-      }
+      } catch (e) { console.error(e); }
     }
 
     function selectCanvas(element) {
       document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
-
-      const canvasId = element.dataset.id;
-      console.log("Canvas selected:", canvasId);
     }
 
-    // --- LLM Response Handling ---
+    function closeResponse() {
+      responseOverlay.style.display = 'none';
+    }
 
     function hideContextBar() {
       contextBar.style.display = 'none';
     }
 
     function executeUIAction(payload) {
-      console.log("Executing UI Action:", payload);
-      alert("Action triggered with payload: " + payload);
+      alert("Action triggered: " + payload);
       hideContextBar();
+      closeResponse();
     }
 
     function handleResponse(text) {
+      // 1. Always update the right-hand log (for historical reference)
+      output.textContent = text;
+
       if (text.startsWith('UI_ACTION:')) {
         const parts = text.split(':');
         const label = parts[1] || "Action";
@@ -319,30 +358,28 @@
           <button class="context-btn" onclick="hideContextBar()">Ignore</button>
         `;
         contextBar.style.display = 'flex';
-        output.textContent = 'The LLM has suggested a system action. Check the bar below.';
+
+        overlayText.textContent = "Gemma has suggested a system action. See the bar at the bottom.";
       } else {
         hideContextBar();
-        output.textContent = text;
+        overlayText.textContent = text;
       }
+
+      // 2. TRIGGER THE VISUAL CHANGE: Show the floating overlay
+      responseOverlay.style.display = 'flex';
     }
 
-    // --- Drawing Logic ---
     let drawing = false, timer = null;
 
-    // Helper to get precise coordinates relative to the canvas element
     function getCoordinates(e) {
       const rect = canvas.getBoundingClientRect();
-      return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-      };
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     }
 
     canvas.addEventListener('pointerdown', e => {
-      if (e.pointerType !== 'pen') return;
+      if (e.pointerType !== 'pen') return; // RESTORED PEN REJECTION
       clearTimeout(timer);
       drawing = true;
-
       const coords = getCoordinates(e);
       ctx.beginPath();
       ctx.moveTo(coords.x, coords.y);
@@ -350,7 +387,6 @@
 
     canvas.addEventListener('pointermove', e => {
       if (!drawing || e.pointerType !== 'pen') return;
-
       const coords = getCoordinates(e);
       ctx.lineWidth = Math.max(1.5, e.pressure * 4);
       ctx.lineCap = 'round';
@@ -361,12 +397,13 @@
     canvas.addEventListener('pointerup', e => {
       if (e.pointerType !== 'pen') return;
       drawing = false;
+      // Debounce send to prevent spamming during writing
       timer = setTimeout(sendToGemma, 1500);
     });
 
     async function sendToGemma() {
-      output.textContent = 'Transcribing...';
-      hideContextBar();
+      // We no longer show a loading spinner here to avoid flickering
+      // every time the pen is lifted.
       const dataUrl = canvas.toDataURL('image/png');
       try {
         const res = await fetch('/transcribe', { method: 'POST', body: dataUrl });

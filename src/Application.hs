@@ -24,6 +24,7 @@ import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject)
 import Data.Aeson.Types (parseMaybe, Parser)
 import Network.HTTP.Client (responseTimeoutMicro)
 import Network.HTTP.Simple
+import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
@@ -66,7 +67,7 @@ createCanvas canvas = do
     return canvas
 
 -- | Saves a new snapshot to the canvas version history.
-saveCanvasVersion :: CanvasId -> T.Text -> T.Text -> Maybe CodeMapping -> AppM CanvasVersion
+saveCanvasVersion :: CanvasId -> Text -> Text -> Maybe CodeMapping -> AppM CanvasVersion
 saveCanvasVersion cid img txt mapping = do
     latest <- loadLatestVersion cid
     let newVid = case latest of
@@ -77,9 +78,7 @@ saveCanvasVersion cid img txt mapping = do
     return version
 
 -- | Assembles the full context for an LLM request.
--- Traverses: Canvas -> Notebook -> Projects -> Context
--- Also retrieves the most recent transcription for the canvas.
-assembleLLMContext :: CanvasId -> [T.Text] -> AppM LLMRequest
+assembleLLMContext :: CanvasId -> [Text] -> AppM LLMRequest
 assembleLLMContext cid images = do
     -- 1. Resolve Project Context
     mCanvas <- loadCanvas cid
@@ -90,7 +89,6 @@ assembleLLMContext cid images = do
             case mNotebook of
                 Nothing -> return ""
                 Just notebook -> do
-                    -- A notebook can be linked to multiple projects
                     projects <- mapMaybeM loadProject (notebookProjectIds notebook)
                     return $ T.intercalate "\n" (map projectContext projects)
 
@@ -104,30 +102,20 @@ assembleLLMContext cid images = do
         , llmPreviousText    = prevText
         }
 
--- | Orchestrates the "Submit" workflow:
--- 1. Save current image as a version (with empty transcription).
--- 2. Assemble context (Project Context + Previous Version).
--- 3. Call LLM to transcribe.
--- 4. Create an entry in the Inbox for user review.
+-- | Orchestrates the "Submit" workflow.
 submitCanvas :: SubmitRequest -> AppM InboxEntry
 submitCanvas req = do
     let cid = srCanvasId req
     let img = srImage req
 
-    -- 1. Save current state as a version
     _ <- saveCanvasVersion cid img "" Nothing
-
-    -- 2. Assemble context for iterative loop
-    -- We pass the current image. If the frontend sends multiple, we'd handle them here.
     llmReq <- assembleLLMContext cid [img]
-
-    -- 3. Trigger LLM call
     transcription <- callGemma llmReq
 
-    -- 4. Create Inbox entry
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
-    let entry = InboxEntry iid cid transcription Pending
+    -- Convert strict transcription to lazy text for InboxEntry
+    let entry = InboxEntry iid cid (TL.fromStrict transcription) Pending
     saveInboxEntry entry
     return entry
 
@@ -143,8 +131,8 @@ updateInboxStatus iid status = do
         (e:_) -> saveInboxEntry e { inboxStatus = status }
         []    -> return ()
 
--- | Wrapper for the simple /transcribe endpoint used by the prototype UI.
-transcribeImage :: T.Text -> AppM TL.Text
+-- | Wrapper for the simple /transcribe endpoint.
+transcribeImage :: Text -> AppM Text
 transcribeImage base64Image = do
     let req = LLMRequest
                 { llmImages = [base64Image]
@@ -153,37 +141,51 @@ transcribeImage base64Image = do
                 }
     callGemma req
 
--- | General-purpose LLM call supporting multi-image context and project metadata.
-callGemma :: LLMRequest -> AppM TL.Text
+-- | General-purpose LLM call supporting multi-image context and tool usage.
+callGemma :: LLMRequest -> AppM Text
 callGemma request = liftIO $ do
     let
-        -- Build the system prompt using project context
-        sysPrompt = if T.null (llmProjectContext request)
-                    then "Reasoning: high"
-                    else "Reasoning: high\n\nProject Context:\n" <> llmProjectContext request
+        -- 1. Build the System Prompt with Tool Definitions (Task 2.2.4)
+        toolInstructions = T.unlines
+            [ "You are an intelligent assistant integrated into Scribe, a cognitive workspace."
+            , "You can perform system actions by responding with a JSON object. If you wish to use a tool, "
+            , "your response must be a valid JSON object with the following schema:"
+            , ""
+            , "1. Create Notebook: {\"action\": \"create_notebook\", \"params\": {\"name\": \"Notebook Name\"}}"
+            , "2. Create UI Action (button in context bar): {\"action\": \"create_ui_action\", \"params\": {\"label\": \"Button Label\", \"payload\": { ... }}}"
+            , "3. List Notebooks: {\"action\": \"list_notebooks\"}"
+            , "4. List Canvases: {\"action\": \"list_canvases\", \"params\": {\"notebookId\": \"id\"}}"
+            , ""
+            , "If you are simply transcribing or answering a question, respond with plain text."
+            ]
 
-        -- Build the user prompt based on whether this is an iterative loop
+        sysPrompt = T.unlines $
+            [ "Reasoning: high" ]
+            ++ [ "Project Context:\n" <> llmProjectContext request | not (T.null (llmProjectContext request)) ]
+            ++ [ toolInstructions ]
+
+        -- 2. Build the User Prompt based on the Iterative Loop (Task 2.2.4)
         userPromptText = case (length (llmImages request), llmPreviousText request) of
             (n, Just prev) | n > 1 ->
-                "You are receiving a 'Before' image of your previous answer and an 'After' image containing user edits. " <>
-                "Please reconcile these edits (cross-outs, additions) and provide the updated final text. " <>
+                "You are receiving a 'Before' image (your previous answer) and an 'After' image containing user edits. " <>
+                "Please analyze the cross-outs, margin notes, and additions in the 'After' image. " <>
+                "Reconcile these edits against the previous transcription and provide the updated final text." <>
                 "\n\nPrevious Transcription:\n" <> prev
             (n, _) | n > 1 ->
-                "You are receiving multiple images of a canvas. Please synthesize them into a single transcription."
+                "You are receiving multiple images of a canvas. Please synthesize the content into a single transcription."
             _ ->
                 "Decode the handwriting on this image and perform whatever prompt it requests."
 
-        -- Map all base64 images into the LLM content array
-        imageContents = map (\img -> object [ "type" .= ("image_url" :: T.Text), "image_url" .= object [ "url" .= img ] ])
+        imageContents = map (\img -> object [ "type" .= ("image_url" :: Text), "image_url" .= object [ "url" .= img ] ])
                             (llmImages request)
 
-        userContent = object [ "type" .= ("text" :: T.Text), "text" .= userPromptText ] : imageContents
+        userContent = object [ "type" .= ("text" :: Text), "text" .= userPromptText ] : imageContents
 
         payload = object
-          [ "model" .= ("mlx-community/gemma-4-31b-it-8bit" :: TL.Text)
+          [ "model" .= ("mlx-community/gemma-4-31b-it-8bit" :: Text)
           , "messages" .= [
-                object [ "role" .= ("system" :: TL.Text), "content" .= sysPrompt ],
-                object [ "role" .= ("user" :: TL.Text), "content" .= userContent ]
+                object [ "role" .= ("system" :: Text), "content" .= sysPrompt ],
+                object [ "role" .= ("user" :: Text), "content" .= userContent ]
             ]
           , "chat_template_kwargs" .= object [ "enable_thinking" .= True ]
           , "temperature" .= (1.0 :: Double)
@@ -203,12 +205,12 @@ callGemma request = liftIO $ do
     case decode responseBody of
         Just (val :: Value) ->
             let result = parseMaybe extractResponse val
-            in return $ maybe (TLE.decodeUtf8 responseBody) id result
+            in return $ maybe (TL.toStrict $ TLE.decodeUtf8 responseBody) id result
         Nothing ->
-            return $ TLE.decodeUtf8 responseBody
+            return $ TL.toStrict $ TLE.decodeUtf8 responseBody
 
 -- Internal helper for parsing LLM response
-extractResponse :: Value -> Parser TL.Text
+extractResponse :: Value -> Parser Text
 extractResponse = withObject "root" $ \obj -> do
     choices <- obj .: "choices"
     case choices of

@@ -83,4 +83,5 @@ main = do
       -- Convert Lazy ByteString -> Lazy Text -> Strict Text
       let b64ImageText = TL.toStrict $ TLE.decodeUtf8 b64ImageBS
       transcribed <- liftIO $ runAppM appCfg (transcribeImage b64ImageText)
-      text transcribed
+      -- Convert strict result back to lazy text for Scotty
+      text (TL.fromStrict transcribed)

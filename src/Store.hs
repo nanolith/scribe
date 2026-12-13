@@ -19,6 +19,7 @@ class Monad m => MonadScribeStore m where
 
     -- | Notebooks
     loadNotebooks :: m [Notebook]
+    loadNotebook  :: NotebookId -> m (Maybe Notebook)
     saveNotebook  :: Notebook -> m ()
 
     -- | Canvases

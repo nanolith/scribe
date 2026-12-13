@@ -49,6 +49,10 @@ instance MonadScribeStore AppM where
         tvar <- asks storeTVar
         liftIO $ runInMemoryStore tvar loadNotebooks
 
+    loadNotebook nid = do
+        tvar <- asks storeTVar
+        liftIO $ runInMemoryStore tvar (loadNotebook nid)
+
     saveNotebook notebook = do
         tvar <- asks storeTVar
         liftIO $ runInMemoryStore tvar (saveNotebook notebook)

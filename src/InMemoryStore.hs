@@ -74,6 +74,11 @@ instance MonadScribeStore InMemoryStoreM where
         state <- liftIO $ readTVarIO tvar
         return $ Map.elems (notebooks state)
 
+    loadNotebook nid = do
+        tvar <- ask
+        state <- liftIO $ readTVarIO tvar
+        return $ Map.lookup nid (notebooks state)
+
     saveNotebook notebook = do
         tvar <- ask
         liftIO $ atomically $ modifyTVar' tvar $ \s ->

@@ -308,7 +308,6 @@
     }
 
     function handleResponse(text) {
-      // Check if the response is a system-triggered UI Action
       if (text.startsWith('UI_ACTION:')) {
         const parts = text.split(':');
         const label = parts[1] || "Action";
@@ -322,7 +321,6 @@
         contextBar.style.display = 'flex';
         output.textContent = 'The LLM has suggested a system action. Check the bar below.';
       } else {
-        // Normal text response
         hideContextBar();
         output.textContent = text;
       }
@@ -331,19 +329,32 @@
     // --- Drawing Logic ---
     let drawing = false, timer = null;
 
+    // Helper to get precise coordinates relative to the canvas element
+    function getCoordinates(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+      };
+    }
+
     canvas.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'pen') return;
       clearTimeout(timer);
       drawing = true;
+
+      const coords = getCoordinates(e);
       ctx.beginPath();
-      ctx.moveTo(e.offsetX, e.offsetY);
+      ctx.moveTo(coords.x, coords.y);
     });
 
     canvas.addEventListener('pointermove', e => {
       if (!drawing || e.pointerType !== 'pen') return;
+
+      const coords = getCoordinates(e);
       ctx.lineWidth = Math.max(1.5, e.pressure * 4);
       ctx.lineCap = 'round';
-      ctx.lineTo(e.offsetX, e.offsetY);
+      ctx.lineTo(coords.x, coords.y);
       ctx.stroke();
     });
 

@@ -58,7 +58,6 @@
       font-weight: 600;
     }
 
-    /* Flex container for the notebook header to align Label and Button */
     .section-header {
       display: flex;
       justify-content: space-between;
@@ -88,7 +87,6 @@
       margin-bottom: 12px;
     }
 
-    /* Shared style for action buttons (+) */
     .action-btn {
       background: var(--accent-color);
       color: white;
@@ -154,6 +152,51 @@
       background: #fafafa;
       font-family: "SF Mono", Monaco, Consolas, monospace;
       font-size: 13px;
+    }
+
+    /* --- Control Toolbar --- */
+    #toolbar {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 100;
+      font-size: 13px;
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .radio-option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    #submit-btn {
+      background: var(--accent-color);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 8px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    #submit-btn:disabled {
+      background: #ccc;
     }
 
     /* --- Context Bar --- */
@@ -222,6 +265,16 @@
     <canvas id="pad"></canvas>
     <div id="output">Write with Apple Pencil...</div>
 
+    <div id="toolbar">
+      <div class="toolbar-group">
+        <span class="section-label" style="margin-bottom: 4px;">Instruction Mode</span>
+        <label class="radio-option"><input type="radio" name="mode" value="Transcribe" checked> Transcribe</label>
+        <label class="radio-option"><input type="radio" name="mode" value="Edit"> Edit (Before/After)</label>
+        <label class="radio-option"><input type="radio" name="mode" value="Instruct"> Instruct</label>
+      </div>
+      <button id="submit-btn">Submit to Gemma</button>
+    </div>
+
     <div id="context-bar"></div>
   </main>
 
@@ -234,6 +287,7 @@
     const contextBar = document.getElementById('context-bar');
     const addCanvasBtn = document.getElementById('add-canvas-btn');
     const addNotebookBtn = document.getElementById('add-notebook-btn');
+    const submitBtn = document.getElementById('submit-btn');
 
     let currentNotebookId = null;
     let currentCanvasId = null;
@@ -245,6 +299,7 @@
       notebookSelect.addEventListener('change', handleNotebookChange);
       addCanvasBtn.addEventListener('click', handleAddCanvas);
       addNotebookBtn.addEventListener('click', handleAddNotebook);
+      submitBtn.addEventListener('click', handleSubmit);
     }
 
     function resizeCanvas() {
@@ -366,32 +421,25 @@
     }
 
     async function selectCanvas(element) {
-      // Update visual state
       document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
 
       currentCanvasId = element.dataset.id;
 
       try {
-        // 1. Fetch latest version (image + transcription)
         const res = await fetch(`/canvas/${currentCanvasId}/version`);
         const version = await res.json();
 
         if (version) {
-          // 2. Update transcription output
           output.textContent = version.versionTranscription;
-
-          // 3. Set retrieved image as background (Layer 0)
           const img = new Image();
           img.onload = () => {
-            // Clear existing drawings and draw version image
             ctx.fillStyle = '#fff';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
           };
           img.src = version.versionImage;
         } else {
-          // New blank canvas
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           output.textContent = 'New canvas. Start writing...';
@@ -399,6 +447,44 @@
       } catch (e) {
         console.error(e);
         output.textContent = 'Error loading canvas version.';
+      }
+    }
+
+    async function handleSubmit() {
+      if (!currentCanvasId) {
+        alert("Please select a canvas first.");
+        return;
+      }
+
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      const dataUrl = canvas.toDataURL('image/png');
+
+      submitBtn.disabled = true;
+      output.textContent = 'Processing with Gemma...';
+
+      try {
+        const res = await fetch('/canvas/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            srCanvasId: currentCanvasId,
+            srImage: dataUrl,
+            srInstruction: mode
+          })
+        });
+
+        if (!res.ok) throw new Error("Server responded with error");
+
+        // In a real system, we would poll the Inbox.
+        // For the prototype, we'll simulate a wait or assume the result is available.
+        // Since submitCanvas returns the InboxEntry, we can use the transcription.
+        const entry = await res.json();
+        handleResponse(entry.inboxTranscription);
+      } catch (e) {
+        console.error(e);
+        output.textContent = 'Error submitting to backend.';
+      } finally {
+        submitBtn.disabled = false;
       }
     }
 
@@ -479,7 +565,7 @@
       }
     }
 
-    let drawing = false, timer = null;
+    let drawing = false;
 
     function getCoordinates(e) {
       const rect = canvas.getBoundingClientRect();
@@ -488,7 +574,6 @@
 
     canvas.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'pen') return;
-      clearTimeout(timer);
       drawing = true;
       const coords = getCoordinates(e);
       ctx.beginPath();
@@ -508,19 +593,7 @@
     canvas.addEventListener('pointerup', e => {
       if (e.pointerType !== 'pen') return;
       drawing = false;
-      timer = setTimeout(sendToGemma, 1500);
     });
-
-    async function sendToGemma() {
-      const dataUrl = canvas.toDataURL('image/png');
-      try {
-        const res = await fetch('/transcribe', { method: 'POST', body: dataUrl });
-        const text = await res.text();
-        handleResponse(text);
-      } catch (e) {
-        output.textContent = 'Error connecting to backend.';
-      }
-    }
   </script>
 </body>
 </html>

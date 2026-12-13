@@ -288,6 +288,7 @@
     let currentNotebookId = null;
     let currentCanvasId = null;
     let currentMode = 'Transcribe';
+    let currentBackgroundImage = null; // Track the "Before" state for Edit mode
 
     async function init() {
       resizeCanvas();
@@ -437,6 +438,7 @@
 
         if (version) {
           output.textContent = version.versionTranscription;
+          currentBackgroundImage = version.versionImage; // Cache the raster background for Edit mode
           const img = new Image();
           img.onload = () => {
             ctx.fillStyle = '#fff';
@@ -445,6 +447,7 @@
           };
           img.src = version.versionImage;
         } else {
+          currentBackgroundImage = null; // Reset for new canvases
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           output.textContent = 'New canvas. Start writing...';
@@ -499,6 +502,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             srCanvasId: currentCanvasId,
+            srBeforeImage: mode === 'Edit' ? currentBackgroundImage : null,
             srImage: dataUrl,
             srInstruction: mode
           })

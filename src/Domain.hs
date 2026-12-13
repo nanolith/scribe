@@ -95,10 +95,22 @@ data VersionRequest = VersionRequest
 instance ToJSON VersionRequest
 instance FromJSON VersionRequest
 
--- | Request object for submitting a canvas for transcription.
+--------------------------------------------------------------------------------
+-- LLM Domain Expansion
+--------------------------------------------------------------------------------
+
+-- | Instructions defining how Gemma should process the canvas.
+data GemmaInstruction = Transcribe | Edit | Instruct
+  deriving (Show, Eq, Generic)
+
+instance ToJSON GemmaInstruction
+instance FromJSON GemmaInstruction
+
+-- | Request object for submitting a canvas for processing.
 data SubmitRequest = SubmitRequest
   { srCanvasId :: CanvasId
   , srImage    :: Text
+  , srInstruction :: GemmaInstruction
   } deriving (Show, Eq, Generic)
 
 instance ToJSON SubmitRequest
@@ -131,15 +143,12 @@ data InboxEntry = InboxEntry
 instance ToJSON InboxEntry
 instance FromJSON InboxEntry
 
---------------------------------------------------------------------------------
--- LLM Domain Expansion (Task 2.2.1)
---------------------------------------------------------------------------------
-
 -- | Internal request structure for LLM orchestration.
 data LLMRequest = LLMRequest
   { llmImages         :: [Text]
   , llmProjectContext :: Text
   , llmPreviousText    :: Maybe Text
+  , llmInstruction    :: GemmaInstruction
   } deriving (Show, Eq, Generic)
 
 instance ToJSON LLMRequest

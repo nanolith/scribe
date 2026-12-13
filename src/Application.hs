@@ -79,8 +79,9 @@ saveCanvasVersion cid img txt mapping = do
     return version
 
 -- | Assembles the full context for an LLM request.
-assembleLLMContext :: CanvasId -> [Text] -> AppM LLMRequest
-assembleLLMContext cid images = do
+-- Updated to accept the specific instruction mode.
+assembleLLMContext :: CanvasId -> [Text] -> GemmaInstruction -> AppM LLMRequest
+assembleLLMContext cid images instruction = do
     mCanvas <- loadCanvas cid
     projectCtx <- case mCanvas of
         Nothing -> return ""
@@ -99,6 +100,7 @@ assembleLLMContext cid images = do
         { llmImages         = images
         , llmProjectContext = projectCtx
         , llmPreviousText    = prevText
+        , llmInstruction    = instruction
         }
 
 -- | Orchestrates the "Submit" workflow.
@@ -106,9 +108,11 @@ submitCanvas :: SubmitRequest -> AppM InboxEntry
 submitCanvas req = do
     let cid = srCanvasId req
     let img = srImage req
+    let instr = srInstruction req
 
     _ <- saveCanvasVersion cid img "" Nothing
-    llmReq <- assembleLLMContext cid [img]
+    -- Pass the instruction from the request into the context assembler
+    llmReq <- assembleLLMContext cid [img] instr
     transcription <- callGemma llmReq
 
     now <- liftIO getPOSIXTime
@@ -136,14 +140,13 @@ transcribeImage base64Image = do
                 { llmImages = [base64Image]
                 , llmProjectContext = ""
                 , llmPreviousText = Nothing
+                , llmInstruction = Transcribe -- Default to transcription for this endpoint
                 }
     callGemma req
 
 -- | General-purpose LLM call supporting multi-image context and tool usage.
 callGemma :: LLMRequest -> AppM Text
 callGemma request = do
-    -- Note: We move the HTTP call inside AppM to allow dispatching tool actions
-    -- that also live in AppM.
     resText <- liftIO $ performGemmaHttpCall request
 
     let response = parseGemmaResponse resText
@@ -175,13 +178,16 @@ performGemmaHttpCall request = do
             ++ [ "Project Context:\n" <> llmProjectContext request | not (T.null (llmProjectContext request)) ]
             ++ [ toolInstructions ]
 
-        userPromptText = case (length (llmImages request), llmPreviousText request) of
-            (n, Just prev) | n > 1 ->
+        -- Refined prompt logic based on the explicit Instruction mode
+        userPromptText = case (llmInstruction request, length (llmImages request), llmPreviousText request) of
+            (Edit, n, Just prev) | n > 1 ->
                 "You are receiving a 'Before' image (your previous answer) and an 'After' image containing user edits. " <>
                 "Please analyze the cross-outs, margin notes, and additions in the 'After' image. " <>
                 "Reconcile these edits against the previous transcription and provide the updated final text." <>
                 "\n\nPrevious Transcription:\n" <> prev
-            (n, _) | n > 1 ->
+            (Instruct, _, _) ->
+                "The user has provided a handwritten instruction. Please interpret this as a command and perform the requested action or answer the question."
+            (_, n, _) | n > 1 ->
                 "You are receiving multiple images of a canvas. Please synthesize the content into a single transcription."
             _ ->
                 "Decode the handwriting on this image and perform whatever prompt it requests."
@@ -222,7 +228,6 @@ performGemmaHttpCall request = do
 -- | Parses the LLM's raw output to see if it's a Tool call or plain text.
 parseGemmaResponse :: Text -> GemmaResponse
 parseGemmaResponse txt =
-    -- Try to decode the content as a ToolAction JSON object
     case decodeStrict (TE.encodeUtf8 txt) of
         Just action -> ToolResponse action
         Nothing     -> TextResponse txt
@@ -247,8 +252,6 @@ dispatchToolAction action = case action of
                  (if T.null names then "None" else names)
 
     CreateUIAction label payload -> do
-        -- The backend can't "render" UI, but it can return a structured
-        -- JSON response that the frontend recognizes as a UI command.
         return $ "UI_ACTION:" <> label <> ":" <> T.pack (show payload)
 
 -- Internal helper for parsing LLM response envelope

@@ -297,35 +297,44 @@
     }
 
     /**
-     * Helper to render wrapped text onto the canvas
+     * Helper to render wrapped text onto the canvas.
+     * Now preserves explicit line breaks and wraps long lines.
      */
     function drawWrappedText(text, x, y, maxWidth, lineHeight) {
-      const words = text.split(' ');
-      let line = '';
+      // Split the text into explicit lines first to preserve line breaks
+      const lines = text.split('\n');
       let currentY = y;
 
       ctx.font = '18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
       ctx.fillStyle = '#1d1d1f';
       ctx.textBaseline = 'top';
 
-      for (let n = 0; n < words.length; n++) {
-        let testLine = line + words[n] + ' ';
-        let metrics = ctx.measureText(testLine);
-        let testWidth = metrics.width;
+      lines.forEach(line => {
+        const words = line.split(' ');
+        let currentLine = '';
 
-        if (testWidth > maxWidth && n > 0) {
-          ctx.fillText(line, x, currentY);
-          line = words[n] + ' ';
-          currentY += lineHeight;
-        } else {
-          line = testLine;
+        for (let n = 0; n < words.length; n++) {
+          let testLine = currentLine + words[n] + ' ';
+          let metrics = ctx.measureText(testLine);
+          let testWidth = metrics.width;
+
+          if (testWidth > maxWidth && n > 0) {
+            ctx.fillText(currentLine, x, currentY);
+            currentLine = words[n] + ' ';
+            currentY += lineHeight;
+          } else {
+            currentLine = testLine;
+          }
         }
-      }
-      ctx.fillText(line, x, currentY);
+        // Render the final piece of the line
+        ctx.fillText(currentLine, x, currentY);
+        // Move to the next line for the next explicit \n
+        currentY += lineHeight;
+      });
     }
 
     function handleResponse(text) {
-      // 1. Update the right-hand log
+      // 1. Update the right-hand log with the full raw response (including thinking)
       output.textContent = text;
 
       if (text.startsWith('UI_ACTION:')) {
@@ -340,13 +349,28 @@
         `;
         contextBar.style.display = 'flex';
 
-        // Render a small notification on canvas
         drawWrappedText("Gemma suggested an action. Check the bottom bar.", 20, 20, canvas.offsetWidth - 40, 24);
       } else {
         hideContextBar();
-        // Render the full response directly onto the canvas surface
-        // We place it at the top-left with a slight margin
-        drawWrappedText(text, 20, 20, canvas.offsetWidth - 40, 24);
+
+        // 2. Extract only the Answer portion for the Canvas
+        // The backend formats responses as: "🤔 Thinking:\n...\n\n✨ Answer:\nActual Answer Text"
+        let cleanText = text;
+        const answerMarker = "✨ Answer:\n";
+        if (text.includes(answerMarker)) {
+          cleanText = text.split(answerMarker)[1];
+        } else if (text.includes("🤔 Thinking:\n")) {
+          // If there is thinking but no explicit Answer marker, we still want to avoid rendering the thinking block
+          // This is a fallback to ensure we don't render the thinking block if the marker is missing
+          const lines = text.split('\n');
+          const answerIndex = lines.findIndex(l => l.includes("Answer:"));
+          if (answerIndex !== -1) {
+            cleanText = lines.slice(answerIndex + 1).join('\n');
+          }
+        }
+
+        // Render the cleaned answer directly onto the canvas surface
+        drawWrappedText(cleanText, 20, 20, canvas.offsetWidth - 40, 24);
       }
     }
 

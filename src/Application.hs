@@ -22,14 +22,15 @@ import Control.Monad.Extra (mapMaybeM)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (object, (.=), Value, decode, (.:), (.:?), withObject, decodeStrict)
 import Data.Aeson.Types (parseMaybe, Parser)
+import Data.Time.Clock.POSIX (getPOSIXTime)
+import Data.Maybe (isNothing)
+import Data.Text (Text)
 import Network.HTTP.Client (responseTimeoutMicro)
 import Network.HTTP.Simple
-import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
-import Data.Time.Clock.POSIX (getPOSIXTime)
-import qualified Data.Text.Encoding as TE
 
 import App
 import Store
@@ -106,24 +107,60 @@ assembleLLMContext cid images instr = do
 submitCanvas :: SubmitRequest -> AppM InboxEntry
 submitCanvas req = do
     let cid = srCanvasId req
-    let beforeImg = srBeforeImage req
+    let beforeImgReq = srBeforeImage req
     let img = srImage req
     let instr = srInstruction req
 
-    -- 1. Save current state as a version before processing
+    -- 1. Capture the state of the PREVIOUS version before we save the current one.
+    -- This ensures we have the correct "Before" image and the actual previous transcription.
+    mPrevVersion <- loadLatestVersion cid
+    let storeBeforeImg = versionImage <$> mPrevVersion
+    let prevTranscription = versionTranscription <$> mPrevVersion
+
+    -- 2. Save current state as a version before processing (to prevent data loss)
     _ <- saveCanvasVersion cid img "" Nothing
 
-    -- 2. Assemble context (including previous version if it exists)
-    let images = case (instr, beforeImg) of
+    -- 3. Resolve the "Before" image.
+    -- Priority: Request payload -> Store latest version -> Nothing.
+    let actualBeforeImg = case beforeImgReq of
+                            Just b  -> Just b
+                            Nothing -> storeBeforeImg
+
+    -- 4. Determine images to send.
+    -- Only send two images if we are in Edit mode AND we actually found a before image.
+    let images = case (instr, actualBeforeImg) of
                    (Edit, Just b) -> [b, img]
                    _              -> [img]
 
-    llmReq <- assembleLLMContext cid images instr
+    -- 5. Prevent prompt contradiction.
+    -- If the user requested 'Edit' but no 'Before' image exists, fallback to 'Transcribe'.
+    let finalInstr = if instr == Edit && isNothing actualBeforeImg
+                     then Transcribe
+                     else instr
 
-    -- 3. Call LLM
+    -- 6. Assemble context manually to use the captured prevTranscription
+    mCanvas <- loadCanvas cid
+    projectCtx <- case mCanvas of
+        Nothing -> return ""
+        Just canvas -> do
+            mNotebook <- loadNotebook (canvasNotebookId canvas)
+            case mNotebook of
+                Nothing -> return ""
+                Just notebook -> do
+                    projects <- mapMaybeM loadProject (notebookProjectIds notebook)
+                    return $ T.intercalate "\n" (map projectContext projects)
+
+    let llmReq = LLMRequest
+            { llmImages         = images
+            , llmProjectContext = projectCtx
+            , llmPreviousText    = prevTranscription
+            , llmInstruction    = finalInstr
+            }
+
+    -- 7. Call LLM
     transcription <- callGemma llmReq
 
-    -- 4. Create Inbox entry
+    -- 8. Create Inbox entry
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
     let entry = InboxEntry iid cid (TL.fromStrict transcription) Pending

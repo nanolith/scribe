@@ -21,7 +21,7 @@ main = do
 
   scotty 3000 $ do
     get "/" $ do
-      setHeader "Content-Type" "text/html"
+      setHeader "Content-Type" "text/html; charset=utf-8"
       html canvasPage
 
     get "/config" $ do

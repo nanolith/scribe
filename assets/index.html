@@ -31,7 +31,7 @@
     let drawing = false, timer = null;
 
     canvas.addEventListener('pointerdown', e => {
-      //if (e.pointerType !== 'pen') return; // Built-in palm rejection
+      if (e.pointerType !== 'pen') return; // Built-in palm rejection
       clearTimeout(timer);
       drawing = true;
       ctx.beginPath();
@@ -39,7 +39,7 @@
     });
 
     canvas.addEventListener('pointermove', e => {
-      //if (!drawing || e.pointerType !== 'pen') return;
+      if (!drawing || e.pointerType !== 'pen') return;
       ctx.lineWidth = Math.max(1.5, e.pressure * 4);
       ctx.lineCap = 'round';
       ctx.lineTo(e.offsetX, e.offsetY);
@@ -47,7 +47,7 @@
     });
 
     canvas.addEventListener('pointerup', e => {
-      //if (e.pointerType !== 'pen') return;
+      if (e.pointerType !== 'pen') return;
       drawing = false;
       // Auto-transcribe 1.5s after lifting the Apple Pencil
       timer = setTimeout(sendToGemma, 1500);

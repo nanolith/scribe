@@ -217,16 +217,19 @@
     const notebookSelect = document.getElementById('notebook-select');
     const canvasList = document.getElementById('canvas-list');
     const contextBar = document.getElementById('context-bar');
+    const addCanvasBtn = document.getElementById('add-canvas-btn');
+
+    let currentNotebookId = null;
 
     async function init() {
       resizeCanvas();
       await loadNotebooks();
       window.addEventListener('resize', resizeCanvas);
       notebookSelect.addEventListener('change', handleNotebookChange);
+      addCanvasBtn.addEventListener('click', handleAddCanvas);
     }
 
     function resizeCanvas() {
-      // Save current content to a temporary buffer
       const tempCanvas = document.createElement('canvas');
       const tempCtx = tempCanvas.getContext('2d');
       tempCanvas.width = canvas.width;
@@ -240,7 +243,6 @@
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Restore content (simplified for prototype)
       ctx.drawImage(tempCanvas, 0, 0, canvas.offsetWidth, canvas.offsetHeight);
     }
 
@@ -261,9 +263,9 @@
     }
 
     async function handleNotebookChange(e) {
-      const notebookId = e.target.value;
-      if (!notebookId) { canvasList.innerHTML = ''; return; }
-      await loadCanvases(notebookId);
+      currentNotebookId = e.target.value;
+      if (!currentNotebookId) { canvasList.innerHTML = ''; return; }
+      await loadCanvases(currentNotebookId);
     }
 
     async function loadCanvases(nid) {
@@ -282,6 +284,36 @@
       } catch (e) { console.error(e); }
     }
 
+    async function handleAddCanvas() {
+      if (!currentNotebookId) {
+        alert("Please select a notebook first.");
+        return;
+      }
+
+      const name = prompt("Enter name for the new canvas:");
+      if (!name) return;
+
+      try {
+        const res = await fetch(`/notebooks/${currentNotebookId}/canvases`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            canvasId: "cv_" + Date.now(), // Simple client-side ID generation
+            canvasName: name
+          })
+        });
+
+        if (res.ok) {
+          await loadCanvases(currentNotebookId);
+        } else {
+          alert("Error creating canvas.");
+        }
+      } catch (e) {
+        console.error(e);
+        alert("Error connecting to backend.");
+      }
+    }
+
     function selectCanvas(element) {
       document.querySelectorAll('.canvas-item').forEach(el => el.classList.remove('active'));
       element.classList.add('active');
@@ -296,12 +328,7 @@
       hideContextBar();
     }
 
-    /**
-     * Helper to render wrapped text onto the canvas.
-     * Now preserves explicit line breaks and wraps long lines.
-     */
     function drawWrappedText(text, x, y, maxWidth, lineHeight) {
-      // Split the text into explicit lines first to preserve line breaks
       const lines = text.split('\n');
       let currentY = y;
 
@@ -326,16 +353,16 @@
             currentLine = testLine;
           }
         }
-        // Render the final piece of the line
         ctx.fillText(currentLine, x, currentY);
-        // Move to the next line for the next explicit \n
         currentY += lineHeight;
       });
     }
 
     function handleResponse(text) {
-      // 1. Update the right-hand log with the full raw response (including thinking)
       output.textContent = text;
+
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       if (text.startsWith('UI_ACTION:')) {
         const parts = text.split(':');
@@ -353,15 +380,11 @@
       } else {
         hideContextBar();
 
-        // 2. Extract only the Answer portion for the Canvas
-        // The backend formats responses as: "🤔 Thinking:\n...\n\n✨ Answer:\nActual Answer Text"
         let cleanText = text;
         const answerMarker = "✨ Answer:\n";
         if (text.includes(answerMarker)) {
           cleanText = text.split(answerMarker)[1];
         } else if (text.includes("🤔 Thinking:\n")) {
-          // If there is thinking but no explicit Answer marker, we still want to avoid rendering the thinking block
-          // This is a fallback to ensure we don't render the thinking block if the marker is missing
           const lines = text.split('\n');
           const answerIndex = lines.findIndex(l => l.includes("Answer:"));
           if (answerIndex !== -1) {
@@ -369,7 +392,6 @@
           }
         }
 
-        // Render the cleaned answer directly onto the canvas surface
         drawWrappedText(cleanText, 20, 20, canvas.offsetWidth - 40, 24);
       }
     }
@@ -395,7 +417,7 @@
       const coords = getCoordinates(e);
       ctx.lineWidth = Math.max(1.5, e.pressure * 4);
       ctx.lineCap = 'round';
-      ctx.strokeStyle = '#000'; // Ensure ink is black
+      ctx.strokeStyle = '#000';
       ctx.lineTo(coords.x, coords.y);
       ctx.stroke();
     });

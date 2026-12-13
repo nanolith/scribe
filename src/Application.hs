@@ -2,17 +2,18 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Application
-    ( createCanvas
+    ( assembleLLMContext
+    , createCanvas
     , createNotebook
     , getCanvases
     , getConfig
+    , getInbox
     , getLatestCanvasVersion
     , getNotebooks
     , saveCanvasVersion
+    , submitCanvas
     , transcribeImage
     , updateConfig
-    , submitCanvas
-    , getInbox
     , updateInboxStatus
     ) where
 
@@ -25,6 +26,7 @@ import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Encoding as TLE
 import Data.Time.Clock.POSIX (getPOSIXTime)
+import Data.Maybe (mapMaybe)
 
 import App
 import Store
@@ -73,6 +75,40 @@ saveCanvasVersion cid img txt mapping = do
     saveVersion version
     return version
 
+-- | Assembles the full context for an LLM request.
+-- Traverses: Canvas -> Notebook -> Projects -> Context
+-- Also retrieves the most recent transcription for the canvas.
+assembleLLMContext :: CanvasId -> [T.Text] -> AppM LLMRequest
+assembleLLMContext cid images = do
+    -- 1. Resolve Project Context
+    mCanvas <- loadCanvas cid
+    projectCtx <- case mCanvas of
+        Nothing -> return ""
+        Just canvas -> do
+            mNotebook <- loadNotebook (canvasNotebookId canvas)
+            case mNotebook of
+                Nothing -> return ""
+                Just notebook -> do
+                    -- A notebook can be linked to multiple projects
+                    projects <- mapMaybeM loadProject (notebookProjectIds notebook)
+                    return $ T.intercalate "\n" (map projectContext projects)
+
+    -- 2. Resolve Previous Transcription
+    mLatestVersion <- loadLatestVersion cid
+    let prevText = versionTranscription <$> mLatestVersion
+
+    return $ LLMRequest
+        { llmImages         = images
+        , llmProjectContext = projectCtx
+        , llmPreviousText    = prevText
+        }
+
+-- | Helper for mapping monadic actions
+mapMaybeM :: Monad m => (a -> m (Maybe b)) -> [a] -> m [b]
+mapMaybeM f xs = do
+    res <- mapM f xs
+    return $ mapMaybe id res
+
 -- | Orchestrates the "Submit" workflow:
 -- 1. Save current image as a version (with empty transcription).
 -- 2. Call LLM to transcribe.
@@ -82,14 +118,13 @@ submitCanvas req = do
     let cid = srCanvasId req
     let img = srImage req
 
-    -- 1. Save current state as a version (transcription is empty until accepted from inbox)
+    -- 1. Save current state as a version
     _ <- saveCanvasVersion cid img "" Nothing
 
     -- 2. Trigger LLM call
     transcription <- transcribeImage img
 
     -- 3. Create Inbox entry
-    -- Generate a simple ID based on timestamp for the prototype
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
     let entry = InboxEntry iid cid transcription Pending

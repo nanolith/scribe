@@ -3,6 +3,7 @@
 
 module Application
     ( assembleLLMContext
+    , callGemma
     , createCanvas
     , createNotebook
     , getCanvases
@@ -105,8 +106,9 @@ assembleLLMContext cid images = do
 
 -- | Orchestrates the "Submit" workflow:
 -- 1. Save current image as a version (with empty transcription).
--- 2. Call LLM to transcribe.
--- 3. Create an entry in the Inbox for user review.
+-- 2. Assemble context (Project Context + Previous Version).
+-- 3. Call LLM to transcribe.
+-- 4. Create an entry in the Inbox for user review.
 submitCanvas :: SubmitRequest -> AppM InboxEntry
 submitCanvas req = do
     let cid = srCanvasId req
@@ -115,10 +117,14 @@ submitCanvas req = do
     -- 1. Save current state as a version
     _ <- saveCanvasVersion cid img "" Nothing
 
-    -- 2. Trigger LLM call
-    transcription <- transcribeImage img
+    -- 2. Assemble context for iterative loop
+    -- We pass the current image. If the frontend sends multiple, we'd handle them here.
+    llmReq <- assembleLLMContext cid [img]
 
-    -- 3. Create Inbox entry
+    -- 3. Trigger LLM call
+    transcription <- callGemma llmReq
+
+    -- 4. Create Inbox entry
     now <- liftIO getPOSIXTime
     let iid = InboxId $ T.pack $ show (round now :: Integer)
     let entry = InboxEntry iid cid transcription Pending
@@ -137,20 +143,47 @@ updateInboxStatus iid status = do
         (e:_) -> saveInboxEntry e { inboxStatus = status }
         []    -> return ()
 
--- | Orchestrates the transcription of a base64 image via the LLM.
+-- | Wrapper for the simple /transcribe endpoint used by the prototype UI.
 transcribeImage :: T.Text -> AppM TL.Text
-transcribeImage base64Image = liftIO $ do
-    let payload = object
+transcribeImage base64Image = do
+    let req = LLMRequest
+                { llmImages = [base64Image]
+                , llmProjectContext = ""
+                , llmPreviousText = Nothing
+                }
+    callGemma req
+
+-- | General-purpose LLM call supporting multi-image context and project metadata.
+callGemma :: LLMRequest -> AppM TL.Text
+callGemma request = liftIO $ do
+    let
+        -- Build the system prompt using project context
+        sysPrompt = if T.null (llmProjectContext request)
+                    then "Reasoning: high"
+                    else "Reasoning: high\n\nProject Context:\n" <> llmProjectContext request
+
+        -- Build the user prompt based on whether this is an iterative loop
+        userPromptText = case (length (llmImages request), llmPreviousText request) of
+            (n, Just prev) | n > 1 ->
+                "You are receiving a 'Before' image of your previous answer and an 'After' image containing user edits. " <>
+                "Please reconcile these edits (cross-outs, additions) and provide the updated final text. " <>
+                "\n\nPrevious Transcription:\n" <> prev
+            (n, _) | n > 1 ->
+                "You are receiving multiple images of a canvas. Please synthesize them into a single transcription."
+            _ ->
+                "Decode the handwriting on this image and perform whatever prompt it requests."
+
+        -- Map all base64 images into the LLM content array
+        imageContents = map (\img -> object [ "type" .= ("image_url" :: T.Text), "image_url" .= object [ "url" .= img ] ])
+                            (llmImages request)
+
+        userContent = object [ "type" .= ("text" :: T.Text), "text" .= userPromptText ] : imageContents
+
+        payload = object
           [ "model" .= ("mlx-community/gemma-4-31b-it-8bit" :: TL.Text)
           , "messages" .= [
-                object [ "role" .= ("system" :: TL.Text), "content" .= ("Reasoning: high" :: TL.Text) ],
-                object [
-                    "role" .= ("user" :: TL.Text),
-                    "content" .= [
-                        object [ "type" .= ("text" :: TL.Text), "text" .= ("Decode the handwriting on this image and perform whatever prompt it requests." :: TL.Text) ],
-                        object [ "type" .= ("image_url" :: TL.Text), "image_url" .= object [ "url" .= base64Image ] ]
-                    ]
-                ]
+                object [ "role" .= ("system" :: TL.Text), "content" .= sysPrompt ],
+                object [ "role" .= ("user" :: TL.Text), "content" .= userContent ]
             ]
           , "chat_template_kwargs" .= object [ "enable_thinking" .= True ]
           , "temperature" .= (1.0 :: Double)

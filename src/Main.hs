@@ -9,7 +9,13 @@ import qualified Data.Text.Lazy.Encoding as TLE
 import App
 import InMemoryStore
 import Application
-import Domain (Canvas(..), CanvasId(..), NotebookId(..), VersionRequest(..), SubmitRequest(..))
+import Domain
+  ( Canvas(..)
+  , CanvasId(..)
+  , CreateCanvasRequest(..)
+  , NotebookId(..)
+  , VersionRequest(..)
+  , SubmitRequest(..))
 
 main :: IO ()
 main = do
@@ -51,9 +57,13 @@ main = do
     post "/notebooks/:id/canvases" $ do
       nid <- pathParam "id"
       let notebookId = NotebookId nid
-      canvas <- jsonData
-      let canvasWithId = canvas { canvasNotebookId = notebookId }
-      created <- liftIO $ runAppM appCfg (createCanvas canvasWithId)
+      req <- jsonData :: ActionM CreateCanvasRequest
+      let canvas = Canvas
+            { canvasId = ccrId req
+            , canvasNotebookId = notebookId
+            , canvasName = ccrName req
+            }
+      created <- liftIO $ runAppM appCfg (createCanvas canvas)
       json created
 
     get "/canvas/:id/version" $ do
